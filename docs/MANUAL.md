@@ -16,10 +16,11 @@
 6. [작업 만들기](#6-작업-만들기)
 7. [진행 보기, 추가 지시, 중지](#7-진행-보기-추가-지시-중지)
 8. [결과 열기 (Isaac Sim)](#8-결과-열기-isaac-sim)
-9. [API 키와 비용](#9-api-키와-비용)
-10. [파일과 폴더](#10-파일과-폴더)
-11. [문제 해결](#11-문제-해결)
-12. [자주 묻는 질문](#12-자주-묻는-질문)
+9. [로봇 (RB-Y1 + DG-5F-M)](#9-로봇-rb-y1--dg-5f-m)
+10. [API 키와 비용](#10-api-키와-비용)
+11. [파일과 폴더](#11-파일과-폴더)
+12. [문제 해결](#12-문제-해결)
+13. [자주 묻는 질문](#13-자주-묻는-질문)
 
 ---
 
@@ -29,6 +30,7 @@
 |---|---|
 | 형태 | 표준 라이브러리만 쓰는 Python 서버 (`real2sim_gui/real2sim_gui.py`) + 브라우저 화면 |
 | 주소 | `http://127.0.0.1:7880/` (127.0.0.1에서만 열림) |
+| 로봇 | **RB-Y1 + Tesollo DG-5F-M 손**(기본), RB-Y1 기본 그리퍼, Vega, Franka, UR10e, G1. URDF를 넣어 추가 가능 (9장) |
 | 입력 | 환경을 찍은 영상(mp4, mov, mkv, webm, avi) 또는 사진 여러 장 + 할 일 설명(한국어 가능) |
 | 결과 | `runs/<작업>/output/scene.usdz` (Isaac Sim 5.1에서 File > Open), 미리보기 이미지, 한국어 요약 |
 | 재구성 코드 | Real2Worlds2Real (UC Berkeley · UIUC · CMU · NVIDIA, MIT 라이선스), git 서브모듈로 원본 그대로 사용 |
@@ -72,7 +74,17 @@ bash scripts/setup.sh --full     # 정밀 모드 환경까지 (conda 필요, 약
 docker 대신 GUI 오른쪽 **설정**에서 **Isaac 실행 방식 = local (설치된 Isaac Lab)**, **Isaac Lab 경로**(`isaaclab.sh`가 있는 폴더)를 넣고 **설정 저장**.
 결과를 Isaac Sim 창으로 바로 열려면 **결과 보기용 Isaac Sim**에 Isaac Sim 설치 폴더의 `python.sh` 경로를 넣습니다.
 
-### 2.4 정밀 모드 (선택)
+### 2.4 업데이트
+
+```bash
+cd Real_to_sim
+git pull
+git submodule update --init --depth 1 real2worlds2real
+bash scripts/setup.sh        # 원본 코드가 바뀌었을 때만 필요 (여러 번 실행해도 됨)
+```
+GUI가 켜져 있었다면 끄고(Ctrl+C) `bash scripts/run_gui.sh`로 다시 켭니다. `runs/`의 작업과 `settings.json` 설정은 그대로 남습니다.
+
+### 2.5 정밀 모드 (선택)
 
 `--full`은 원본 저장소의 `real2sim/setup/setup_env.sh`를 실행합니다 (CUDA 12.8 툴킷, torch 2.7, SAM 3D, MoGe 등을 `real2worlds2real/real2sim/envs/recon`에 설치).
 SAM 3D 가중치는 Hugging Face에서 접근 승인을 받고 `hf auth login`을 먼저 해야 합니다. 기본 GPU 아키텍처는 sm_120(RTX 50 시리즈)이고,
@@ -108,6 +120,7 @@ Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-cap
 - **천천히 한 바퀴** 돌며 찍습니다. 같은 물체가 여러 각도에서 보이도록, 흔들림 없이. 30초~2분이면 충분합니다.
 - 촬영하는 동안 **물체를 움직이지 마세요.** 물체를 움직이는 장면(문 열기 등)은 따로 찍어 함께 넣고 **추가 지시**에 설명합니다.
 - **크기 기준**을 넣으면 실제 크기(미터) 근거가 생깁니다: 체커보드/캘리브레이션 보드, 또는 로봇이 화면에 보이게. 없으면 깊이 모델의 추정 크기로 표시됩니다.
+- **로봇이 찍혀 있어도 됩니다.** GUI에서 그 로봇을 고르면 에이전트가 로봇 모델(URDF)을 영상에 맞춰 위치·자세·크기를 찾고, 로봇은 물체로 재구성하지 않습니다 (9장). 로봇의 여러 부분이 잘 보이게 찍을수록 정확합니다.
 - 조명은 밝고 고르게. 반짝이는 표면이 하얗게 날아가지 않도록 합니다 (HDR 영상도 됩니다).
 - 사진만 있어도 되지만, 여러 각도의 영상이 결과가 가장 좋습니다.
 
@@ -178,7 +191,56 @@ Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-cap
 
 ---
 
-## 9. API 키와 비용
+## 9. 로봇 (RB-Y1 + DG-5F-M)
+
+### 9.1 들어 있는 로봇 모델
+
+`robots/` 폴더에 이 GUI용으로 추가한 모델이 있고, 로봇 목록 맨 위에 "· 추가된 URDF"로 나옵니다.
+
+| 목록 이름 | 파일 | 내용 |
+|---|---|---|
+| **RB-Y1 + Tesollo DG-5F-M 손 (양손 교체)** (기본 선택) | `robots/rby1_dg5f/rby1_dg5f.urdf` | RB-Y1 v1.2의 양쪽 그리퍼를 DG-5F-M 오른손·왼손으로 바꾼 모델. 링크 82개, 움직이는 조인트 64개 (몸 24 + 손 20×2) |
+| **Rainbow RB-Y1 (기본 그리퍼)** | `robots/rby1/model_v1.2.urdf` | Rainbow Robotics 공식 RB-Y1 model A (v1.0, v1.1 파일도 있음) |
+
+출처: RB-Y1은 [rby1-sdk](https://github.com/RainbowRobotics/rby1-sdk) (Apache-2.0), DG-5F-M은 [dg5f_ros2](https://github.com/tesollodelto/dg5f_ros2) (BSD-3-Clause).
+두 모델을 비교한 그림은 `docs/robots_rby1.png`에 있습니다.
+
+### 9.2 로봇이 찍힌 영상 쓰기
+
+1. **로봇**에서 영상 속 로봇(보통 **RB-Y1 + DG-5F-M**)을 고릅니다.
+2. **재구성 방식**은 **정밀**(또는 자동)로 둡니다. 로봇의 위치와 자세를 영상에 맞추는 작업은 정밀 모드에서만 근거가 생깁니다. 빠른 모드에서는 로봇을 배경에서 빼는 정도만 합니다.
+3. **추가 지시**에 로봇이 어디 있는지 적으면 도움이 됩니다. 예: "영상 속 로봇은 RB-Y1이고 책상 왼쪽에 서 있음".
+
+작업을 시작하면 GUI가 이 로봇의 설정(spec)을 `real2worlds2real/real2sim/configs/robots/<id>.json`에 쓰고, 에이전트에게 URDF 경로를 알려 줍니다.
+에이전트는 이 모델로 로봇 위치·자세·크기를 맞추고, 로봇 크기를 장면 전체의 실제 크기(미터) 기준으로도 씁니다.
+
+### 9.3 손 장착 위치 바꾸기
+
+손은 원래 그리퍼가 달리던 툴 플랜지(팔 6번 링크에서 0.1261 m)에, 손가락이 팔 끝 방향을 향하도록 달려 있습니다. 손목 회전 각도는 실제 로봇과 맞는 것을 확인했습니다.
+어댑터 플레이트가 있어 손이 더 나와 있다면 두께(m)를 넣어 다시 만듭니다.
+
+```bash
+python3 robots/tools/make_rby1_dg5f.py --mount-z 0.01                          # 어댑터 1 cm
+python3 robots/tools/make_rby1_dg5f.py --base robots/rby1/model_v1.1.urdf      # 다른 RB-Y1 버전 바탕
+python3 robots/tools/make_rby1_dg5f.py --yaw-right 90 --yaw-left 90            # 손을 툴 축으로 돌려 단 경우
+```
+다시 만든 뒤 GUI를 다시 켜면 반영됩니다. 다른 PC에서도 쓰려면 `git add robots/rby1_dg5f/rby1_dg5f.urdf` 후 커밋해서 올립니다.
+
+### 9.4 다른 로봇 추가하기
+
+1. `robots/<id>/` 폴더를 만들고 URDF와 메시를 넣습니다. 메시 경로는 URDF 기준 상대 경로로 둡니다 (`package://` 경로는 안 됨).
+2. `robots/rby1/robot.json`을 복사해 `robot.json`을 만들고 `id`, `label`, `urdf`, spec의 조인트 이름(`ik_joints`, `tcp_link`, `drives`의 `match`)을 바꿉니다.
+3. GUI를 다시 켜면 목록에 나옵니다. 자세한 형식은 [robots/README.md](../robots/README.md)를 보세요.
+
+### 9.5 한계
+
+- spec에서 바닥 배치 범위, 드라이브 게인, home 자세(팔꿈치 −90°), 그리퍼 열림 방향은 **추정값**입니다 (`robot.json`의 `_note`). DG-5F-M의 쥐기 설정은 비어 있습니다 (장면 재구성에는 필요 없음).
+- 촬영할 때의 관절 각도 파일을 넣는 칸은 아직 없습니다. 영상만 보고 자세를 추정하며, 근거가 부족하면 에이전트가 로봇 배치를 포기하고 그렇게 보고합니다.
+- Isaac Sim URDF 임포터로 직접 불러 보는 확인은 아직 못 했습니다. RB-Y1 원본 URDF의 충돌 형상 일부가 `<capsule>`이라 임포터 버전에 따라 경고가 날 수 있습니다.
+
+---
+
+## 10. API 키와 비용
 
 - 키는 GUI 서버의 메모리에만 있고, 에이전트에는 환경 변수 `ANTHROPIC_API_KEY`로만 전달됩니다. 모든 로그에서 `[API_KEY]`로 가려집니다.
 - **기억**을 켜면 `~/.config/real2sim_gui/anthropic_key`(권한 600)에 저장되고 다음 실행 때 자동으로 읽습니다. 끄고 **적용**하면 파일을 지웁니다.
@@ -189,7 +251,7 @@ Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-cap
 
 ---
 
-## 10. 파일과 폴더
+## 11. 파일과 폴더
 
 ```
 runs/<날짜-시간-이름>/
@@ -202,6 +264,7 @@ runs/<날짜-시간-이름>/
 ├── work/           프레임, 임시 스크립트, Isaac 실행 설정, isaac_viewer.log
 └── output/         결과 (8장)
 settings.json       GUI 설정 (git 제외)
+robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby1_dg5f.py)
 ```
 
 에이전트가 실행되는 위치는 `real2worlds2real/`(원본 저장소)이고, 쓸 수 있는 곳은 그 저장소와 작업 폴더입니다.
@@ -209,7 +272,7 @@ settings.json       GUI 설정 (git 제외)
 
 ---
 
-## 11. 문제 해결
+## 12. 문제 해결
 
 | 증상 | 해결 |
 |---|---|
@@ -221,6 +284,8 @@ settings.json       GUI 설정 (git 제외)
 | docker가 만든 파일이 root 소유 | 원본 문서의 안내대로 컨테이너 사용자 설정을 맞추거나 `sudo chown -R $USER runs real2worlds2real` |
 | `Claude Code(claude 명령)가 없습니다` | `bash scripts/setup.sh`, 또는 `curl -fsSL https://claude.ai/install.sh \| bash` 후 설정의 경로 확인 |
 | 회사망에서 패키지 설치 실패 | `PYPI_MIRROR=https://<미러>/.../simple bash scripts/setup.sh`, 인증서는 `SSL_CERT_FILE=...` |
+| 로봇 목록에 RB-Y1이 안 보임 | `git pull`로 업데이트했는지 확인 후 GUI를 다시 켜기. `robots/<id>/robot.json`과 URDF 파일이 있어야 목록에 나옴 |
+| 결과 장면에 로봇이 물체처럼 만들어짐 | 로봇을 올바르게 골랐는지, 정밀 모드인지 확인하고 추가 지시로 "영상 속 로봇은 RB-Y1, 물체로 만들지 말 것" |
 | 비용 상한에 걸려 멈춤 | 설정에서 상한을 올리고 **이어서 실행** |
 | 영상 미리보기가 검은 화면 | 브라우저가 코덱(HEVC 등)을 못 트는 경우. 작업에는 문제 없음 |
 | GUI를 껐더니 작업이 "중지됨" | 에이전트는 GUI 프로세스의 자식입니다. 원격에서는 `tmux`에서 `run_gui.sh` 실행. **이어서 실행**으로 계속 가능 |
@@ -229,7 +294,7 @@ settings.json       GUI 설정 (git 제외)
 
 ---
 
-## 12. 자주 묻는 질문
+## 13. 자주 묻는 질문
 
 **왜 직접 재구성하지 않고 Real2Worlds2Real을 쓰나요?**
 영상 → 장면 재구성, 물체 모델링, 물리 검사, Isaac Sim USD 납품까지 이미 검증된 공개 코드가 있어서입니다. GPT-6 Astra 에이전트용으로 만들어졌지만
