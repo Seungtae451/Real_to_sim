@@ -1,0 +1,56 @@
+# Real to Sim GUI — design
+
+## Intent
+Film a real place where a robot should work, give the GUI the video and a Claude API key, and get a simulation scene
+that opens and runs in NVIDIA Isaac Sim. Same look and run model as the user's other GUIs (subtask_labeling_gui,
+Image_Augmentation_GUI, Supermimic_GUI).
+
+## Source of truth: reuse, do not rebuild (user's top priority)
+- Upstream: **Real2Worlds2Real** (github.com/real2worlds2real/real2worlds2real, arXiv 2611.31098; UC Berkeley, UIUC,
+  CMU, NVIDIA; MIT code). The user remembered it as "a US university real-to-sim-to-real project built with GPT Astra".
+  Input: photos / walk-around video + task text. Output: accepted USD(Z) scene for Isaac Sim 5.1 (PhysX) with a
+  delivery record. Pinned as an unmodified git submodule (shallow, `ignore = dirty` for the editable install).
+- Upstream is agent-driven (AGENTS.md + skills). Its MODEL_CONNECTION.md names "your existing Codex/Claude
+  conversation" as the preferred entry (`real2sim-harness task ...`, no nested model). So the GUI does not reimplement
+  reconstruction: it runs **Claude Code headless** as that task agent.
+- Considered and not chosen: OpenReal2Sim (MIT, Isaac Lab, but no agent/LLM loop and Docker-first), LiteReality-Agent
+  (Apache-2.0, needs an iOS scanner app, MuJoCo only), Agentic Real2Sim / Real2Gym (MuJoCo, no code).
+
+## Run model
+- stdlib `http.server` on 127.0.0.1:7880, `page.html` (same dark theme and 3-column layout), Host check against DNS
+  rebinding, JSON POST only; raw-byte upload requires `X-Real2Sim: 1` (forces a CORS preflight).
+- One run = `runs/<id>/` (input, prompt.md, stream.jsonl, events.jsonl, harness/, work/, output/).
+- Agent: `claude --bare --strict-mcp-config -p <prompt> --output-format stream-json --verbose --model M
+  --permission-mode acceptEdits --allowedTools ... --add-dir runs/<id> [--max-budget-usd N] [--resume SID]`,
+  cwd = submodule, env = upstream `env.sh` equivalent + `.venv/bin` + Blender + `REAL2SIM_ISAAC_*`.
+  `--bare`: auth strictly by ANTHROPIC_API_KEY; none of the person's hooks/plugins/MCP/CLAUDE.md leak in. Its toolset
+  is Bash/Read/Edit, which is all the CLI-driven pipeline needs.
+- Prompt (`prompt_template.md`): read AGENTS.md → use-real2sim; inspect frames first; route metric (twin-capture,
+  needs envs/recon) or quick (`task init --scene --scene-runner`); never ask, record decisions; never fake acceptance;
+  no sudo; on missing prerequisites write BLOCKED.md (Korean) and stop; fixed deliverables in output/ (scene.usdz,
+  delivery.json, previews/, summary.md in Korean, result.json).
+- Scene runner config: upstream `examples/scene-physx51-runner.json` with the real launcher path, per run.
+- Follow-ups resume the same Claude session; stop = SIGINT → SIGTERM → SIGKILL on the process group.
+- API key: memory only, optional `~/.config/real2sim_gui/anthropic_key` (0600); redacted from every log line;
+  `ANTHROPIC_API_KEY` in the shell wins. Key check = GET api.anthropic.com/v1/models.
+
+## Packaging
+- `scripts/setup.sh`: submodule → uv (vendored wheel, as in Image_Augmentation_GUI) → Python 3.12 `.venv` → upstream
+  host packages (`real2sim[vision,video,simulation,scene,fitting,dev]` editable, policy_development, end_to_end) →
+  Claude Code (official installer, npm fallback) → Blender 4.5 (upstream `setup_blender.sh`) → `--isaac` docker pull
+  `nvcr.io/nvidia/isaac-lab:2.3.0` → `--full` upstream `setup_env.sh` (metric GPU env) → checks → selftest.
+- Unlike Image_Augmentation_GUI, upstream deps are not vendored: they are many, platform-specific, and come with
+  Isaac/Blender downloads that need the network anyway. The GUI itself is stdlib only.
+
+## Verified here (cloud container: no GPU, no Blender download, no Isaac Sim, no bubblewrap)
+- setup.sh host part (submodule, uv, venv, upstream packages, real2sim-harness CLI) and environment checks.
+- selftest with a fake `claude`: upload/path, run creation, command line, stream-json parsing, key redaction, outputs,
+  follow-up resume, stop, delete, Range, guards.
+- Real Claude Code 2.1.341 CLI accepts the exact flags; a bogus key yields a clean "failed" run with the auth error shown.
+- Browser walk-through (Playwright) of the form and run views, no console errors.
+
+## Open risks
+- Never run end to end on a real capture (no GPU here). First real run will tell whether the prompt needs tuning
+  (route choice, scene-runner config, Isaac runtime mounts, time and cost per scene).
+- Upstream evolves quickly; the prompt points at its doc paths (AGENTS.md, use-real2sim, twin-*). Re-check on bump.
+- Docker-run Isaac writes root-owned files on some hosts (upstream note).

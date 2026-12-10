@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>Real to Sim GUI</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0d1117;--panel:#141922;--panel2:#1a212c;--line:#252d3a;--text:#e7ebf1;--mute:#8793a6;--acc:#5b9dff;
+--ok:#3fb68b;--warn:#e5a93d;--bad:#ef6a6a;--r:10px;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans KR",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;transition:.12s}
+button:hover:not(:disabled){border-color:#3a475a;background:#212a37}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--acc);border-color:var(--acc);color:#06101f;font-weight:600}
+button.primary:hover:not(:disabled){background:#7ab0ff;border-color:#7ab0ff}
+button.danger{border-color:#5a2c2c;color:#f3b0b0}
+button.on{background:#233654;border-color:var(--acc);color:#cfe1ff}
+input,select,textarea{background:#0f141b;border:1px solid var(--line);border-radius:8px;padding:5px 8px;min-width:0}
+textarea{resize:vertical;line-height:1.45}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:-1px}
+input[type=checkbox]{accent-color:var(--acc)}
+.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+#app{display:grid;grid-template-rows:54px 1fr;height:100%}
+header{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0 6px 0 0;letter-spacing:.2px;white-space:nowrap}
+header h1 b{color:var(--acc)}
+#key{width:300px}
+#keystate{font-size:12px;color:var(--mute);white-space:nowrap}
+#keystate.good{color:var(--ok)}#keystate.err{color:var(--bad)}
+#model{max-width:230px;font-size:13px}
+#toast{margin-left:auto;color:var(--mute);font-size:13px;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toast.err{color:var(--bad)}#toast.good{color:var(--ok)}
+main{display:grid;grid-template-columns:250px minmax(0,1fr) 370px;min-height:0}
+aside{background:var(--panel);border-right:1px solid var(--line);min-height:0;display:flex;flex-direction:column}
+section.side{background:var(--panel);border-left:1px solid var(--line);overflow:auto;min-height:0}
+.h{padding:12px 14px 8px;font-size:11px;letter-spacing:.9px;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;justify-content:space-between;gap:8px}
+#runs{overflow-y:auto;flex:1;padding:0 8px 10px}
+.run{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;padding:7px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.run:hover{background:var(--panel2)}.run.on{background:#1d2a41;border-color:#2c4a7a}
+.run .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run .t{font-size:12px;color:var(--mute);grid-column:1/-1}
+.tag{font-size:11px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);white-space:nowrap;color:var(--mute)}
+.tag.running{border-color:var(--acc);color:#cfe1ff}.tag.done{border-color:#24624c;color:#9fe0c6}
+.tag.failed{border-color:#6b2f2f;color:#f3b0b0}.tag.stopped,.tag.ready{color:var(--mute)}
+.tag.blocked,.tag.partial{border-color:#6b5222;color:#f1cf8e}
+#center{display:flex;flex-direction:column;min-width:0;min-height:0;padding:14px 16px;gap:10px;overflow:hidden}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.card h3{margin:0 0 8px;font-size:13px;font-weight:600}
+#form{overflow:auto;display:flex;flex-direction:column;gap:10px}
+#drop{border:1.5px dashed #34405a;border-radius:var(--r);padding:22px;text-align:center;color:var(--mute);cursor:pointer;transition:.12s}
+#drop.over{border-color:var(--acc);background:#16233a;color:var(--text)}
+#drop b{color:var(--text)}
+.files{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.file{display:flex;gap:8px;align-items:center;font-size:13px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+.file .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file small{color:var(--mute)}
+.prog{height:6px;background:#0f141b;border:1px solid var(--line);border-radius:99px;overflow:hidden;flex:1}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute)}
+.f>input,.f>select,.f>textarea{font-size:14px;color:var(--text)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.note{font-size:12px;color:var(--mute);line-height:1.45}
+.note code,.mono{font-size:12px}
+video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-radius:8px;border:1px solid var(--line);object-fit:contain}
+#view{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1}
+#media{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#media.one{grid-template-columns:1fr}
+.pv{position:relative}
+.pv .cap{position:absolute;left:6px;top:6px;font-size:11px;background:#000a;padding:1px 7px;border-radius:99px}
+.thumbs{display:flex;gap:6px;overflow-x:auto;margin-top:6px}
+.thumbs img{height:54px;border-radius:6px;border:1px solid var(--line);cursor:pointer;opacity:.75}
+.thumbs img.on{opacity:1;border-color:var(--acc)}
+#log{flex:1;min-height:140px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.ev{font-size:13px;white-space:pre-wrap;word-break:break-word}
+.ev.say{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 10px}
+.ev.user{background:#1d2a41;border:1px solid #2c4a7a;border-radius:9px;padding:7px 10px;align-self:flex-end;max-width:85%}
+.ev.tool{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#b9c6da;cursor:pointer;padding:2px 4px}
+.ev.tool b{color:var(--acc);font-weight:600;margin-right:6px}
+.ev.tool .res{display:none;margin:4px 0 2px 14px;color:var(--mute);border-left:2px solid var(--line);padding-left:8px;max-height:260px;overflow:auto}
+.ev.tool.open .res{display:block}
+.ev.tool.err b{color:var(--bad)}
+.ev.sys,.ev.log{font-size:12px;color:var(--mute)}
+.ev.sys.err,.ev.end.err{color:var(--bad)}
+.ev.end{border-top:1px solid var(--line);padding-top:6px;color:#cfe1ff}
+.ev .ts{color:#56627a;font-size:11px;margin-right:6px}
+.bar{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:8px 10px}
+.bar textarea{flex:1;height:38px}
+#stats{font-size:12px;color:var(--mute)}
+#empty{flex:1;display:grid;place-items:center;text-align:center;color:var(--mute);padding:30px}
+#empty h2{color:var(--text);font-weight:600;margin:0 0 6px}
+.box{padding:0 14px 12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--line)}
+.chk{display:grid;grid-template-columns:14px 1fr;gap:2px 8px;font-size:12px;align-items:start}
+.chk i{width:9px;height:9px;border-radius:99px;margin-top:4px;background:var(--bad)}
+.chk.ok i{background:var(--ok)}.chk.opt i{background:var(--warn)}
+.chk .lb{color:var(--text)}.chk .lb small{color:var(--mute);margin-left:6px}
+.chk .dt{grid-column:2;color:var(--mute);word-break:break-all}
+.chk .hint{grid-column:2;color:#c9b07a;font-family:ui-monospace,Menlo,monospace;font-size:11px;word-break:break-all}
+.sf{display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;font-size:12px;color:var(--mute)}
+.sf input,.sf select{font-size:13px;color:var(--text)}
+.out{display:flex;flex-direction:column;gap:5px}
+.of{display:flex;gap:6px;align-items:center;font-size:12px}
+.of a{color:#cfe1ff;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none}
+.of a:hover{text-decoration:underline}
+.of .k{font-size:10px;padding:0 6px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}
+.of .k.usd{border-color:var(--ok);color:#9fe0c6}
+.md{white-space:pre-wrap;font-size:12px;background:#0f141b;border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:320px;overflow:auto}
+.md.err{border-color:#6b2f2f}
+@media(max-width:1250px){main{grid-template-columns:210px minmax(0,1fr) 330px}#key{width:220px}}
+</style></head>
+<body><div id="app">
+<header>
+ <h1>Real <b>to Sim</b></h1>
+ <input id="key" type="password" placeholder="Claude API 키 (sk-ant-...)" autocomplete="off" spellcheck="false">
+ <label class="row" style="font-size:12px;color:var(--mute);gap:4px" title="이 PC의 ~/.config/real2sim_gui/anthropic_key 에 저장 (권한 600)"><input type="checkbox" id="remember">기억</label>
+ <button id="keybtn">적용</button>
+ <button id="verifybtn" title="Anthropic API에 키가 맞는지 물어봅니다">확인</button>
+ <span id="keystate"></span>
+ <select id="model" title="에이전트 모델"></select>
+ <span id="toast"></span>
+</header>
+<main>
+ <aside>
+  <div class="h">작업 <button id="newbtn" class="primary" style="padding:3px 10px;font-size:12px;text-transform:none;letter-spacing:0">+ 새 작업</button></div>
+  <div id="runs"></div>
+ </aside>
+ <div id="center">
+  <div id="form">
+   <div class="card">
+    <h3>1. 환경 영상</h3>
+    <div id="drop"><b>영상(또는 사진)을 여기로 끌어 놓거나 눌러서 고르세요</b><br>
+     로봇을 넣을 곳을 천천히 한 바퀴 돌며 찍은 영상이 가장 좋습니다 (mp4, mov, 사진 여러 장도 가능)</div>
+    <input type="file" id="filein" multiple accept="video/*,image/*" hidden>
+    <div class="row" style="margin-top:8px"><input id="pathin" style="flex:1" placeholder="또는 이 서버의 파일 경로: /data/capture/room.mp4" spellcheck="false"><button id="pathbtn">추가</button></div>
+    <div class="files" id="files"></div>
+    <div id="fpv" style="margin-top:8px" hidden></div>
+   </div>
+   <div class="card">
+    <h3>2. 만들 시뮬레이션</h3>
+    <div class="f"><span>이 환경에서 로봇이 할 일 / 원하는 결과 (한국어로 써도 됩니다)</span>
+     <textarea id="task" rows="3" placeholder="예: 책상 위의 컵을 집어서 선반에 올리는 작업용 환경. 책상, 컵 2개, 선반을 실제 크기로. 바닥과 벽은 간단하게."></textarea></div>
+    <div class="grid2" style="margin-top:8px">
+     <div class="f"><span>작업 이름</span><input id="name" placeholder="예: lab_desk"></div>
+     <div class="f"><span>로봇</span><select id="robot"></select></div>
+     <div class="f"><span>결과 범위</span><select id="goal"></select></div>
+     <div class="f"><span>재구성 방식</span><select id="route"></select></div>
+    </div>
+    <label class="row" style="font-size:13px;margin-top:8px"><input type="checkbox" id="metric">실제 크기(미터) 근거 필수 (체커보드·로봇 관절 등 영상 속 기준이 있어야 함)</label>
+    <div class="f" style="margin-top:8px"><span>추가 지시 (선택)</span><textarea id="extra" rows="2" placeholder="예: 의자는 빼고, 서랍은 열리게 관절로 만들어 줘."></textarea></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="startbtn" style="flex:1">시뮬레이션 만들기 시작</button></div>
+    <div class="note" id="readynote" style="margin-top:6px"></div>
+   </div>
+   <div class="note">작동 방식: 입력한 Claude API 키로 <b>Claude Code 에이전트</b>가 <a href="https://github.com/real2worlds2real/real2worlds2real" target="_blank" style="color:#9cc3ff">Real2Worlds2Real</a> (UC Berkeley · UIUC · CMU · NVIDIA, MIT) 파이프라인을 실행합니다.
+    영상을 보고 물체를 Blender로 모델링하고, Isaac Sim 5.1(PhysX)에서 물리 검사를 통과한 장면을 <span class="mono">runs/&lt;작업&gt;/output/scene.usdz</span>로 내보냅니다. 장면 하나에 수십 분~수 시간, API 비용이 듭니다.</div>
+  </div>
+  <div id="view" hidden>
+   <div id="media"></div>
+   <div id="log"></div>
+   <div class="bar">
+    <textarea id="follow" placeholder="에이전트에게 추가 지시 (예: 컵을 조금 더 크게, 선반을 벽에 붙여 줘) — Ctrl+Enter"></textarea>
+    <button class="primary" id="followbtn">이어서 실행</button>
+    <button id="rerunbtn" title="처음부터 다시 실행 (같은 입력)">다시 시작</button>
+    <button class="danger" id="stopbtn">중지</button>
+   </div>
+   <div id="stats" class="mono"></div>
+  </div>
+ </div>
+ <section class="side">
+  <div class="h">환경 점검 <button id="chkbtn" style="padding:2px 9px;font-size:12px;text-transform:none;letter-spacing:0">다시 확인</button></div>
+  <div class="box" id="checks"></div>
+  <div class="h">결과</div>
+  <div class="box" id="results"><div class="note">작업을 고르면 결과가 여기에 나옵니다.</div></div>
+  <div class="h">설정</div>
+  <div class="box">
+   <div class="sf"><span>Blender</span><input id="s_blender" placeholder="자동 (setup.sh --blender 설치본)" spellcheck="false"></div>
+   <div class="sf"><span>Isaac 실행 방식</span><select id="s_runtime"><option value="docker">docker (권장)</option><option value="apptainer">apptainer</option><option value="local">local (설치된 Isaac Lab)</option></select></div>
+   <div class="sf"><span>Isaac 이미지</span><input id="s_image" spellcheck="false"></div>
+   <div class="sf"><span>Isaac Lab 경로</span><input id="s_labroot" placeholder="local일 때: /path/to/IsaacLab" spellcheck="false"></div>
+   <div class="sf"><span>결과 보기용 Isaac Sim</span><input id="s_ipy" placeholder="/path/to/isaac-sim/python.sh" spellcheck="false"></div>
+   <div class="sf"><span>비용 상한 (USD)</span><input id="s_budget" type="number" min="0" step="1" placeholder="0 = 제한 없음" title="에이전트를 한 번 실행할 때 쓸 수 있는 최대 API 비용"></div>
+   <div class="row"><button id="savesettings">설정 저장</button><span class="note" id="rootnote"></span></div>
+  </div>
+ </section>
+</main>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let S=null, cur=null, since=0, polling=null, pending=[], runState=null, lastOutKey='';
+function toast(msg,cls=''){const t=$('#toast');t.textContent=msg;t.className=cls;t.title=msg;}
+async function api(path,body){
+ const opt=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch(path,opt);const j=await r.json().catch(()=>({error:'HTTP '+r.status}));
+ if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j;}
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtSize=n=>n>1e9?(n/1e9).toFixed(2)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+const STATUS={ready:'대기',running:'실행 중',done:'완료',failed:'실패',stopped:'중지됨'};
+const RES={done:'성공',partial:'일부',blocked:'막힘'};
+function opts(sel,list,val){sel.innerHTML=list.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');if(val)sel.value=val;}
+
+async function loadState(){S=await api('/api/state');render();}
+function render(){
+ const k=S.key;$('#keystate').textContent=k.set?('키: '+k.masked+(k.remembered?' (저장됨)':'')):'키 없음';
+ $('#keystate').className=k.set?'good':'err';$('#remember').checked=k.remembered;
+ if(!$('#model').options.length)opts($('#model'),S.models);$('#model').value=S.settings.model;
+ if(!$('#robot').options.length){opts($('#robot'),S.robots,'vega_1p_sharpa');opts($('#goal'),S.goals,'scene');opts($('#route'),S.routes,'auto');}
+ const st=S.settings;$('#s_blender').value=st.blender;$('#s_runtime').value=st.isaac_runtime;$('#s_image').value=st.isaac_image;
+ $('#s_labroot').value=st.isaaclab_root;$('#s_ipy').value=st.isaac_python;$('#s_budget').value=st.max_budget_usd||'';
+ $('#rootnote').textContent='';
+ renderRuns();renderChecks();
+}
+function renderRuns(){
+ $('#runs').innerHTML=S.runs.length?S.runs.map(r=>{
+  const tag=r.status==='done'&&r.result&&r.result!=='done'?`<span class="tag ${r.result}">${RES[r.result]||r.result}</span>`:`<span class="tag ${r.status}">${STATUS[r.status]||r.status}</span>`;
+  return `<div class="run${cur===r.id?' on':''}" data-id="${esc(r.id)}"><span class="n">${esc(r.name)}</span>${tag}<span class="t">${esc(r.created)}${r.cost_usd!=null?' · $'+Number(r.cost_usd).toFixed(2):''}</span></div>`}).join('')
+  :'<div class="note" style="padding:8px 10px">아직 작업이 없습니다. 가운데에서 영상을 넣고 시작하세요.</div>';
+ document.querySelectorAll('.run').forEach(el=>el.onclick=()=>openRun(el.dataset.id));
+}
+function renderChecks(){
+ const need={required:'필수',quick:'필요',metric:'정밀 모드',optional:'선택'};
+ $('#checks').innerHTML=(S.checks.length?S.checks.map(c=>`<div class="chk ${c.ok?'ok':(c.need==='metric'||c.need==='optional'?'opt':'')}"><i></i>
+  <span class="lb">${esc(c.label)}<small>${need[c.need]||''}</small></span><span class="dt">${esc(c.detail)}</span>
+  ${c.ok||!c.hint?'':`<span class="hint">${esc(c.hint)}</span>`}</div>`).join(''):'')+(S.checks_busy?'<div class="note">점검 중…</div>':'');
+ const miss=S.checks.filter(c=>!c.ok&&(c.need==='required'||c.need==='quick'));
+ $('#readynote').innerHTML=miss.length?`<span style="color:var(--warn)">오른쪽 환경 점검에서 빨간 항목(${miss.map(c=>esc(c.label)).join(', ')})을 먼저 해결해야 결과가 나옵니다.</span> 에이전트는 빠진 것을 찾으면 BLOCKED.md에 해결 방법을 적고 멈춥니다.`:'';
+ if(S.checks_busy)setTimeout(async()=>{S=await api('/api/state');renderChecks();},1500);
+}
+
+// ---------- new run form
+function showForm(){cur=null;stopPoll();$('#form').hidden=false;$('#view').hidden=true;renderRuns();
+ $('#results').innerHTML='<div class="note">작업을 고르면 결과가 여기에 나옵니다.</div>';}
+function renderFiles(){
+ $('#files').innerHTML=pending.map((f,i)=>`<div class="file"><span class="nm">${esc(f.name)}</span>${f.progress!=null&&f.progress<1?`<div class="prog"><i style="width:${(f.progress*100).toFixed(0)}%"></i></div>`:`<small>${f.size?fmtSize(f.size):''}</small>`}
+  ${f.path?`<button data-pv="${i}" style="padding:2px 8px">보기</button>`:''}<button data-rm="${i}" style="padding:2px 8px">✕</button></div>`).join('');
+ document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{pending.splice(+b.dataset.rm,1);renderFiles();$('#fpv').hidden=true;});
+ document.querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>preview(pending[+b.dataset.pv]));
+}
+function preview(f){const u='/api/media?path='+encodeURIComponent(f.path);
+ $('#fpv').innerHTML=f.kind==='video'?`<video src="${u}" controls muted></video><div class="note">브라우저가 이 코덱(HEVC 등)을 못 틀면 화면이 비어 보일 수 있지만, 작업에는 문제가 없습니다.</div>`:`<div class="pv"><img src="${u}"></div>`;$('#fpv').hidden=false;}
+function upload(file){
+ const ent={name:file.name,size:file.size,progress:0};pending.push(ent);renderFiles();
+ const x=new XMLHttpRequest();x.open('POST','/api/upload?name='+encodeURIComponent(file.name));
+ x.setRequestHeader('Content-Type','application/octet-stream');x.setRequestHeader('X-Real2Sim','1');
+ x.upload.onprogress=e=>{if(e.lengthComputable){ent.progress=e.loaded/e.total;renderFiles();}};
+ x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
+  if(x.status===200&&!j.error){Object.assign(ent,j,{progress:1});toast('올림: '+file.name,'good');if(pending.filter(p=>p.path).length===1)preview(ent);}
+  else{pending.splice(pending.indexOf(ent),1);toast(j.error||('업로드 실패 '+x.status),'err');}renderFiles();};
+ x.onerror=()=>{pending.splice(pending.indexOf(ent),1);renderFiles();toast('업로드 실패','err');};x.send(file);}
+const drop=$('#drop');
+drop.onclick=()=>$('#filein').click();
+$('#filein').onchange=e=>{[...e.target.files].forEach(upload);e.target.value='';};
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>[...e.dataTransfer.files].forEach(upload));
+$('#pathbtn').onclick=async()=>{const p=$('#pathin').value.trim();if(!p)return;
+ try{const j=await api('/api/addpath',{path:p});pending.push(Object.assign(j,{progress:1}));renderFiles();preview(j);$('#pathin').value='';}catch(e){toast(e.message,'err');}};
+$('#pathin').onkeydown=e=>{if(e.key==='Enter')$('#pathbtn').click();};
+$('#startbtn').onclick=async()=>{
+ if(pending.some(p=>!p.path))return toast('업로드가 끝날 때까지 기다려 주세요.','err');
+ const req={videos:pending.map(p=>p.path),task:$('#task').value,name:$('#name').value,robot:$('#robot').value,goal:$('#goal').value,
+  route:$('#route').value,metric_scale:$('#metric').checked,extra:$('#extra').value,start:true};
+ $('#startbtn').disabled=true;
+ try{const j=await api('/api/create',req);pending=[];renderFiles();$('#fpv').hidden=true;['#task','#name','#extra'].forEach(s=>$(s).value='');
+  S.runs=j.runs;openRun(j.id);toast('에이전트를 시작했습니다.','good');}
+ catch(e){toast(e.message,'err');try{S=await api('/api/state');renderRuns();}catch(_){}}
+ finally{$('#startbtn').disabled=false;}};
+
+// ---------- run view
+function stopPoll(){if(polling){clearTimeout(polling);polling=null;}}
+async function openRun(id){cur=id;since=0;runState=null;lastOutKey='';$('#form').hidden=true;$('#view').hidden=false;$('#log').innerHTML='';$('#media').innerHTML='';renderRuns();stopPoll();await poll(true);}
+async function poll(first){
+ if(!cur)return;const id=cur;
+ try{const j=await api(`/api/run?id=${encodeURIComponent(id)}&since=${since}`);if(id!==cur)return;
+  runState=j;since=j.n_events;appendEvents(j.events);renderRun(j,first);
+  const st=S.runs.find(r=>r.id===id);const changed=st&&(st.status!==j.run.status||st.cost_usd!==j.run.cost_usd);
+  if(st){st.status=j.run.status;st.cost_usd=j.run.cost_usd;st.result=j.run.result_status;}if(changed)renderRuns();
+  polling=setTimeout(()=>poll(false),j.run.running?1200:5000);}
+ catch(e){toast(e.message,'err');polling=setTimeout(()=>poll(false),5000);}}
+function appendEvents(evs){
+ const log=$('#log');const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
+ for(const e of evs){
+  if(e.k==='result'){const t=log.querySelector(`.ev.tool[data-tid="${CSS.escape(e.id||'')}"]`);
+   if(t){t.querySelector('.res').textContent=e.text||'(출력 없음)';if(e.err)t.classList.add('err');continue;}}
+  const d=document.createElement('div');d.className='ev '+e.k+(e.err?' err':'');
+  if(e.k==='tool'){d.dataset.tid=e.id||'';d.innerHTML=`<span class="ts">${esc(e.ts)}</span><b>${esc(e.name)}</b>${esc(e.text)}<div class="res">실행 중…</div>`;d.onclick=()=>d.classList.toggle('open');}
+  else d.innerHTML=`<span class="ts">${esc(e.ts)}</span>${esc(e.text)}`;
+  log.appendChild(d);}
+ if(atBottom||evs.length>20)log.scrollTop=log.scrollHeight;}
+function renderRun(j,first){
+ const r=j.run,run=r.running;
+ $('#stopbtn').disabled=!run;$('#followbtn').disabled=run||!r.session_id;$('#rerunbtn').disabled=run;
+ const tok=r.tokens_in?` · 토큰 입력 ${(r.tokens_in/1e6).toFixed(2)}M / 출력 ${((r.tokens_out||0)/1e3).toFixed(0)}k`:'';
+ $('#stats').textContent=`${STATUS[r.status]||r.status} · 모델 ${r.model_used||r.model} · 시작 ${r.started||'-'}${r.turns!=null?' · 턴 '+r.turns:''}${r.cost_total?' · 누적 비용 $'+Number(r.cost_total).toFixed(2):''}${tok}  ·  폴더 runs/${r.id}`;
+ // media: input video + previews
+ const imgs=j.outputs.files.filter(f=>f.kind==='image');
+ const key=j.inputs.join('|')+'#'+imgs.map(f=>f.rel+f.size).join('|');
+ if(key!==lastOutKey){lastOutKey=key;
+  const inp=j.inputs.find(p=>/\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(p))||j.inputs[0];
+  const mu=rel=>`/api/media?run=${encodeURIComponent(r.id)}&rel=${encodeURIComponent(rel)}`;
+  let h='';if(inp){h+=/\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(inp)?`<div class="pv"><video src="${mu(inp)}" controls muted></video><span class="cap">입력 영상</span></div>`:`<div class="pv"><img src="${mu(inp)}"><span class="cap">입력</span></div>`;}
+  if(imgs.length){h+=`<div><div class="pv"><img id="bigimg" src="${mu(imgs[0].rel)}"><span class="cap" id="bigcap">${esc(imgs[0].rel.replace('output/',''))}</span></div><div class="thumbs">${imgs.map((f,i)=>`<img src="${mu(f.rel)}" data-rel="${esc(f.rel)}" class="${i?'':'on'}">`).join('')}</div></div>`;}
+  $('#media').className=imgs.length&&inp?'':'one';$('#media').innerHTML=h;
+  document.querySelectorAll('.thumbs img').forEach(t=>t.onclick=()=>{$('#bigimg').src=t.src;$('#bigcap').textContent=t.dataset.rel.replace('output/','');document.querySelectorAll('.thumbs img').forEach(x=>x.classList.toggle('on',x===t));});}
+ renderResults(j);
+}
+function renderResults(j){
+ const r=j.run,o=j.outputs,mu=rel=>`/api/media?run=${encodeURIComponent(r.id)}&rel=${encodeURIComponent(rel)}`;
+ let h='';const res=o.texts['result.json'];let rj=null;try{rj=res?JSON.parse(res):null}catch(e){}
+ if(rj)h+=`<div class="note">결과 상태: <b style="color:${rj.status==='done'?'var(--ok)':'var(--warn)'}">${esc(RES[rj.status]||rj.status)}</b>${rj.route?' · '+esc(rj.route):''}${rj.notes?'<br>'+esc(rj.notes):''}</div>`;
+ const usd=o.files.filter(f=>f.kind==='usd');
+ if(usd.length)h+='<div class="out">'+usd.map(f=>`<div class="of"><span class="k usd">USD</span><a href="${mu(f.rel)}" download>${esc(f.rel)}</a><button data-open="${esc(f.rel)}" style="padding:2px 8px;font-size:12px">Isaac Sim에서 열기</button></div>`).join('')+'</div>';
+ else if(o.harness_usd.length)h+='<div class="note">아직 output/에 복사되지 않은 USD (진행 중 결과):</div><div class="out">'+o.harness_usd.slice(-6).map(f=>`<div class="of"><span class="k">USD</span><a href="${mu(f.rel)}" download title="${esc(f.rel)}">${esc(f.rel.split('/').slice(-3).join('/'))}</a><button data-open="${esc(f.rel)}" style="padding:2px 8px;font-size:12px">열기</button></div>`).join('')+'</div>';
+ if(o.texts['BLOCKED.md'])h+=`<div class="note" style="color:var(--bad)">에이전트가 멈춘 이유 (BLOCKED.md)</div><div class="md err">${esc(o.texts['BLOCKED.md'])}</div>`;
+ if(o.texts['summary.md'])h+=`<div class="note">요약 (summary.md)</div><div class="md">${esc(o.texts['summary.md'])}</div>`;
+ if(o.texts['decisions.md'])h+=`<details><summary class="note" style="cursor:pointer">에이전트 판단 기록 (decisions.md)</summary><div class="md">${esc(o.texts['decisions.md'])}</div></details>`;
+ const other=o.files.filter(f=>f.kind!=='usd'&&f.kind!=='image'&&!/output\/(summary|BLOCKED|decisions)\.md$|result\.json$/.test(f.rel));
+ if(other.length)h+='<div class="out">'+other.slice(0,30).map(f=>`<div class="of"><span class="k">${esc(f.kind)}</span><a href="${mu(f.rel)}" target="_blank">${esc(f.rel)}</a><small class="note">${fmtSize(f.size)}</small></div>`).join('')+'</div>';
+ if(!h)h=`<div class="note">${r.running?'에이전트가 작업 중입니다. 결과 파일은 <span class="mono">output/</span>에 생기는 대로 여기에 나옵니다.':'결과 파일이 없습니다.'}</div>`;
+ h+=`<div class="row"><button id="delbtn" class="danger" style="padding:3px 10px;font-size:12px" ${r.running?'disabled':''}>작업 삭제</button></div>`;
+ $('#results').innerHTML=h;
+ document.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{try{const x=await api('/api/open_isaac',{id:r.id,rel:b.dataset.open});toast('Isaac Sim을 여는 중: '+x.command,'good');}catch(e){toast(e.message,'err');}});
+ $('#delbtn').onclick=async()=>{if(!confirmDelete(r))return;try{const x=await api('/api/delete',{id:r.id});S.runs=x.runs;showForm();toast('삭제했습니다.');}catch(e){toast(e.message,'err');}};
+}
+let delArm=null;
+function confirmDelete(r){ // two clicks instead of a blocking dialog
+ if(delArm===r.id){delArm=null;return true;}delArm=r.id;toast('한 번 더 누르면 runs/'+r.id+' 폴더 전체를 지웁니다.','err');setTimeout(()=>{if(delArm===r.id)delArm=null;},4000);return false;}
+$('#stopbtn').onclick=async()=>{try{await api('/api/stop',{id:cur});toast('중지 요청을 보냈습니다.');}catch(e){toast(e.message,'err');}};
+$('#followbtn').onclick=async()=>{const t=$('#follow').value.trim();if(!t)return toast('추가 지시를 적어 주세요.','err');
+ try{await api('/api/followup',{id:cur,text:t});$('#follow').value='';stopPoll();poll(false);toast('이어서 실행합니다.','good');}catch(e){toast(e.message,'err');}};
+$('#follow').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('#followbtn').click();};
+$('#rerunbtn').onclick=async()=>{try{await api('/api/start',{id:cur});stopPoll();poll(false);toast('처음부터 다시 실행합니다.','good');}catch(e){toast(e.message,'err');}};
+
+// ---------- header + settings
+$('#newbtn').onclick=showForm;
+$('#keybtn').onclick=async()=>{try{S=await api('/api/key',{key:$('#key').value,remember:$('#remember').checked});$('#key').value='';render();toast('API 키를 적용했습니다.','good');}catch(e){toast(e.message,'err');}};
+$('#key').onkeydown=e=>{if(e.key==='Enter')$('#keybtn').click();};
+$('#verifybtn').onclick=async()=>{toast('키 확인 중…');try{const j=await api('/api/key/verify',{key:$('#key').value});
+ toast(j.message,j.ok?'good':'err');if(j.ok&&j.models.length&&!j.models.includes($('#model').value))toast(j.message+' · 단, 선택한 모델이 목록에 없습니다.','err');}catch(e){toast(e.message,'err');}};
+function settingsBody(){return{model:$('#model').value,blender:$('#s_blender').value,isaac_runtime:$('#s_runtime').value,isaac_image:$('#s_image').value,
+ isaaclab_root:$('#s_labroot').value,isaac_python:$('#s_ipy').value,max_budget_usd:+$('#s_budget').value||0};}
+$('#savesettings').onclick=async()=>{try{S=await api('/api/settings',{settings:settingsBody()});render();toast('설정을 저장했습니다.','good');}catch(e){toast(e.message,'err');}};
+$('#model').onchange=$('#savesettings').onclick;
+$('#chkbtn').onclick=async()=>{try{S=await api('/api/checks',{});renderChecks();}catch(e){toast(e.message,'err');}};
+document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>e.preventDefault());
+loadState().then(()=>{if(S.runs.length&&S.runs[0].status==='running')openRun(S.runs[0].id);}).catch(e=>toast(e.message,'err'));
+</script>
+</body></html>
