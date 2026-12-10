@@ -50,7 +50,7 @@ def refresh_checks():
 
 
 def state():
-    return {"settings": APP["settings"], "models": agent.MODELS, "robots": agent.ROBOTS, "goals": agent.GOALS,
+    return {"settings": APP["settings"], "models": agent.MODELS, "robots": agent.robot_choices(), "goals": agent.GOALS,
             "routes": agent.ROUTES, "key": {"set": bool(agent.Key.value), "masked": agent.Key.masked(),
                                             "remembered": agent.KEY_FILE.is_file()},
             "runs": APP["mgr"].list(), "checks": APP["checks"], "checks_busy": APP["checks_busy"],

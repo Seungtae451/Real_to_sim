@@ -66,6 +66,12 @@ bash scripts/run_gui.sh          # 브라우저에서 http://127.0.0.1:7880/ 이
 5. 끝나면 오른쪽 **결과**에 `scene.usdz`, 미리보기 이미지, 한국어 요약이 나옵니다. **Isaac Sim에서 열기**(설정에 Isaac Sim `python.sh` 경로 필요) 또는
    Isaac Sim 5.1에서 File > Open으로 열고 Play를 누르면 물리가 돌아갑니다.
 
+## 로봇 (RB-Y1, DG-5F-M 손)
+
+`robots/`에 **Rainbow RB-Y1**(기본 그리퍼)과 **RB-Y1 + Tesollo DG-5F-M 양손 교체** URDF가 들어 있고, GUI 로봇 목록 맨 위에 나옵니다.
+영상에 로봇이 찍혀 있으면 에이전트가 이 모델로 로봇 위치와 크기를 맞춥니다. 다른 로봇도 `robots/<이름>/`에 URDF와 `robot.json`을 넣으면 목록에 추가됩니다.
+손 장착 방향·어댑터 두께 조정과 추가 방법은 [robots/README.md](robots/README.md)를 보세요.
+
 ## 비용
 
 에이전트는 Anthropic API를 쓰므로 입력한 키의 계정에 비용이 청구됩니다. 화면 아래에 턴 수, 토큰, 누적 비용이 표시되고,

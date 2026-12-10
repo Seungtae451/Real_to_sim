@@ -202,7 +202,7 @@ function render(){
  const k=S.key;$('#keystate').textContent=k.set?('키: '+k.masked+(k.remembered?' (저장됨)':'')):'키 없음';
  $('#keystate').className=k.set?'good':'err';$('#remember').checked=k.remembered;
  if(!$('#model').options.length)opts($('#model'),S.models);$('#model').value=S.settings.model;
- if(!$('#robot').options.length){opts($('#robot'),S.robots,'vega_1p_sharpa');opts($('#goal'),S.goals,'scene');opts($('#route'),S.routes,'auto');}
+ if(!$('#robot').options.length){opts($('#robot'),S.robots,S.robots.some(r=>r[0]==='rby1_dg5f')?'rby1_dg5f':'vega_1p_sharpa');opts($('#goal'),S.goals,'scene');opts($('#route'),S.routes,'auto');}
  const st=S.settings;$('#s_blender').value=st.blender;$('#s_runtime').value=st.isaac_runtime;$('#s_image').value=st.isaac_image;
  $('#s_labroot').value=st.isaaclab_root;$('#s_ipy').value=st.isaac_python;$('#s_budget').value=st.max_budget_usd||'';
  $('#rootnote').textContent='';

@@ -37,13 +37,47 @@ MODELS = [
     ("claude-sonnet-5-5", "Claude Sonnet 5.5 (저렴)"),
     ("claude-haiku-5-5", "Claude Haiku 5.5 (가장 저렴, 품질 낮음)"),
 ]
-ROBOTS = [
+BUILTIN_ROBOTS = [
     ("vega_1p_sharpa", "Dexmate Vega 1P + Sharpa 손 (저장소 기본)"),
     ("franka_panda", "Franka Panda"),
     ("ur10e", "Universal Robots UR10e"),
     ("unitree_g1", "Unitree G1"),
     ("none", "로봇 없음 (환경만)"),
 ]
+CUSTOM_ROBOTS_DIR = ROOT / "robots"
+
+
+def custom_robots():
+    """Robots added to this repository: robots/<id>/robot.json + URDF + meshes (see robots/README.md)."""
+    out = {}
+    for f in sorted(CUSTOM_ROBOTS_DIR.glob("*/robot.json")):
+        try:
+            d = json.loads(f.read_text("utf-8"))
+            urdf = (f.parent / d["urdf"]).resolve()
+            if urdf.is_file() and re.fullmatch(r"[a-z0-9_]+", d["id"]):
+                out[d["id"]] = dict(d, dir=str(f.parent), urdf_path=str(urdf))
+        except (OSError, ValueError, KeyError):
+            pass
+    return out
+
+
+def robot_choices():
+    custom = custom_robots()
+    return [(k, v["label"] + " · 추가된 URDF") for k, v in custom.items()] + BUILTIN_ROBOTS
+
+
+def install_robot_spec(robot_id):
+    """Write the robot's spec (real2sim configs/robots/<id>.json) with absolute paths, so `--robots <id>` finds it."""
+    r = custom_robots()[robot_id]
+    spec = json.loads(json.dumps(r.get("spec") or {"name": robot_id, "urdf": {"body": "{urdf}"}}))
+    spec["name"] = robot_id
+    spec.setdefault("urdf", {})["body"] = r["urdf_path"]
+    dst = R2W / "real2sim/configs/robots" / f"{robot_id}.json"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _write_json(dst, spec)
+    return dst
+
+
 GOALS = [("scene", "장면 전체"), ("object", "물체 하나")]
 ROUTES = [("auto", "자동"), ("quick", "빠른 (Blender 모델링 + Isaac Sim)"),
           ("metric", "정밀 (미터 단위, 로봇 배치, GPU 재구성 환경 필요)")]
@@ -385,7 +419,7 @@ class Manager:
         robot = req.get("robot", "vega_1p_sharpa")
         goal = req.get("goal", "scene")
         route = req.get("route", "auto")
-        if robot not in dict(ROBOTS) or goal not in dict(GOALS) or route not in dict(ROUTES):
+        if robot not in dict(robot_choices()) or goal not in dict(GOALS) or route not in dict(ROUTES):
             raise ValueError("robot / goal / route")
         rid = time.strftime("%Y%m%d-%H%M%S") + "-" + _slug(req.get("name") or videos[0].stem)
         d = RUNS / rid
@@ -429,13 +463,26 @@ class Manager:
             require.append("robot_placed (only with the metric route)")
         return tpl.format(
             r2w=R2W, run=r.dir, videos=", ".join(f"`{r.dir / 'input' / v}`" for v in q["videos"]),
-            task=q["task"], robot=dict(ROBOTS)[q["robot"]] + f" (`{q['robot']}`, see real2sim/assets/robots)",
+            task=q["task"], robot=self.robot_text(q["robot"]),
             goal={"scene": "scene (a whole interactive scene twin)", "object": "object (one editable object twin)"}[q["goal"]],
             route=q["route"], require=", ".join(require) or "none", extra=q.get("extra") or "none",
             python=host_python() or "python3 (no .venv found: run scripts/setup.sh)",
             blender=find_blender(settings) or "NOT FOUND (run scripts/setup.sh --blender)",
             runtime=rt, runtime_detail=rt_detail, scene_runner=runner,
             recon_env=recon_env() or "not installed (metric route unavailable; scripts/setup.sh --full)")
+
+    def robot_text(self, rid):
+        custom = custom_robots()
+        if rid not in custom:
+            return dict(BUILTIN_ROBOTS).get(rid, rid) + f" (`{rid}`, bundled with the repository: real2sim/assets/robots)"
+        r = custom[rid]
+        spec = install_robot_spec(rid)
+        return (f"{r['label']} (`{rid}`). Not part of the upstream inventory: the person added it to the GUI repository. "
+                f"URDF: `{r['urdf_path']}` (meshes relative to it). {r.get('description', '')} "
+                f"Robot spec for calibrated_scene_reconstruction (body = that URDF): `{spec}`, so `--robots {rid}` and "
+                f"`load_spec('{rid}')` resolve it. Its base, drives, home and grasp values are estimates (see `_note`); "
+                f"joint names and geometry are from the official model. If the robot is visible in the capture, use "
+                f"this model for robot calibration and placement, never reconstruct it as a scene object.")
 
     def agent_env(self, settings):
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "OPENAI_API_KEY")}

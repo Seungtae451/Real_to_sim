@@ -169,6 +169,21 @@ def run():
         s, _, _ = req(port, "GET", f"/api/media?run={rid}&rel=../../settings.json")
         check(s == 400, "path traversal refused")
 
+        # robots added to the repository (robots/<id>/robot.json)
+        ids = [k for k, _ in agent.robot_choices()]
+        check("rby1" in ids and "rby1_dg5f" in ids and ids.index("rby1_dg5f") < ids.index("none"), "custom robots listed")
+        s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "RB-Y1 test", "robot": "rby1_dg5f",
+                                                    "route": "metric", "start": True})
+        rid3 = json.loads(d)["id"]
+        wait_status(port, rid3, "done")
+        args = json.loads((tmp / "args.jsonl").read_text().splitlines()[-1])
+        p3 = args[args.index("-p") + 1]
+        spec = json.loads((agent.R2W / "real2sim/configs/robots/rby1_dg5f.json").read_text())
+        check(str(agent.ROOT / "robots/rby1_dg5f/rby1_dg5f.urdf") in p3 and "--robots rby1_dg5f" in p3
+              and spec["urdf"]["body"] == str(agent.ROOT / "robots/rby1_dg5f/rby1_dg5f.urdf")
+              and spec["arms"]["right"]["tcp_link"] == "rl_dg_palm", "custom robot URDF + spec handed to the agent")
+        req(port, "POST", "/api/delete", {"id": rid3})
+
         # follow-up resumes the session
         s, d, _ = req(port, "POST", "/api/followup", {"id": rid, "text": "컵을 더 크게"})
         check(s == 200, "follow-up started")
