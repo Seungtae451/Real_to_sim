@@ -1,105 +1,128 @@
 # Real to Sim GUI
 
-로봇을 넣고 싶은 실제 환경을 **영상으로 찍어 넣고 Claude API 키를 입력하면, Isaac Sim에서 실행할 수 있는 시뮬레이션 환경(USD)을 만들어 주는** GUI입니다.
+> [!TIP]
+> **🤖 AI로 바로 설치하기: [AGENTS.md](AGENTS.md) 지원**
+> Claude Code 같은 AI 코딩 에이전트에 아래 한 줄만 붙여 넣으세요. AI가 [AGENTS.md](AGENTS.md)를 읽고 환경(내 PC / 원격 서버 / 회사망)을 판단해 설치, 실행, 확인까지 스스로 합니다.
+>
+> ```
+> https://github.com/Seungtae451/Real_to_sim/blob/main/AGENTS.md 읽고 그대로 따라서 설치하고 실행해 줘
+> ```
 
-재구성은 직접 만들지 않고, UC Berkeley · UIUC · CMU · NVIDIA 팀이 공개한 **[Real2Worlds2Real](https://github.com/real2worlds2real/real2worlds2real)**
-([논문 arXiv:2611.31098](https://arxiv.org/abs/2611.31098), MIT 라이선스)을 그대로 씁니다. 원래 GPT-6 Astra 에이전트가 실행하도록 만든 real-to-sim-to-real
-파이프라인이고, 저장소 문서에 따르면 Claude 같은 코딩 에이전트가 직접 실행해도 됩니다. 이 GUI는 입력한 Claude API 키로 **Claude Code 에이전트**를 실행해 그 파이프라인을 돌리고,
-진행 상황과 결과를 화면에 보여 줍니다.
+**방을 한 바퀴 찍은 영상을 넣으면, Isaac Sim에서 바로 열리는 시뮬레이션 장면(USD)을 만들어 주는 브라우저 GUI입니다.**
 
-디자인은 [subtask_labeling_gui](https://github.com/Seungtae451/subtask_labeling_gui) · [Image_Augmentation_GUI](https://github.com/Seungtae451/Image_Augmentation_GUI)와
-같은 스타일(로컬 브라우저 앱, 다크 테마, 3단 레이아웃)이고, 설치 방식은 [Supermimic_GUI](https://github.com/Seungtae451/Supermimic_GUI)(원본 코드는 git 서브모듈, `scripts/setup.sh`)를 따랐습니다.
+> "이 책상 위에서 로봇이 컵을 서랍에 넣게 하고 싶어."
+>
+> → 책상 주변을 휴대폰으로 한 바퀴 찍어 끌어 놓고, 할 일을 한국어로 적고, **시작**을 누르면
+> Claude 에이전트가 물체·책상·방을 모델링하고 물리 검사까지 마친 `scene.usdz`를 돌려줍니다.
 
-**처음 쓰는 분은 [사용자 매뉴얼](docs/MANUAL.md)을 보세요** (설치, 촬영 요령, 화면 설명, 비용, 문제 해결).
+![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-333) ![NVIDIA RTX](https://img.shields.io/badge/GPU-NVIDIA_RTX-76b900) ![Isaac Sim 5.1](https://img.shields.io/badge/Isaac_Sim-5.1-76b900) ![Claude Code](https://img.shields.io/badge/agent-Claude_Code-d97757) ![local only](https://img.shields.io/badge/GUI-127.0.0.1:7880-2ea44f)
 
 ![screen](docs/screen.png)
 
-## 동작 방식
+---
+
+## 이런 분께 필요합니다
+
+- 로봇 학습·검증용 **시뮬레이션 환경을 실제 작업 공간과 똑같이** 만들고 싶은 분
+- Blender나 USD를 직접 만지지 않고 **영상만으로** 장면을 얻고 싶은 분
+- 공개된 real-to-sim 파이프라인을 써 보고 싶지만 **명령줄 설정에 시간을 쓰기 싫은** 분
+- RB-Y1(+ DG-5F-M 손) 같은 **우리 로봇을 장면 안에 정확히 배치**해야 하는 분
+
+## 무엇을 해 주나요
+
+| | |
+|---|---|
+| 🎥 **영상 → 시뮬레이션 장면** | 영상이나 사진 여러 장을 끌어 놓으면 물체, 책상, 방을 편집 가능한 모델로 만들고 Isaac Sim 5.1(PhysX)에서 물리 검사를 거친 `scene.usdz`를 줍니다. |
+| 🤖 **에이전트가 알아서 진행** | 입력한 Claude API 키로 Claude Code 에이전트가 공개 파이프라인 [Real2Worlds2Real](https://github.com/real2worlds2real/real2worlds2real)을 처음부터 끝까지 돌립니다. 중간에 질문하지 않고, 판단 근거는 `decisions.md`에 남깁니다. |
+| 👀 **진행 상황이 실시간으로** | 에이전트의 설명과 실행한 명령이 화면에 흐르고, 명령을 누르면 결과가 펼쳐집니다. 턴 수, 토큰, 누적 비용도 함께 보입니다. |
+| 💬 **말로 고치기** | 결과를 보고 "서랍을 열리게 해 줘", "컵을 하나 더 놓아 줘"처럼 추가 지시를 보내면 같은 에이전트가 이어서 고칩니다. |
+| 🦾 **우리 로봇 그대로** | **Rainbow RB-Y1**과 **RB-Y1 + Tesollo DG-5F-M 양손** 모델이 들어 있습니다. 영상에 로봇이 찍혀 있으면 로봇 모델로 위치와 크기를 맞춥니다. URDF만 넣으면 다른 로봇도 추가됩니다. |
+| 📏 **빠른 모드 / 정밀 모드** | 빠른 모드는 바로 쓸 수 있는 상호작용 장면을, 정밀 모드는 카메라를 보정해 **미터 단위 장면 + 로봇 배치**까지 만듭니다. |
+| 🩺 **환경 점검 내장** | Claude Code, Blender, bubblewrap, GPU, Isaac Sim이 준비됐는지 화면에서 초록/빨강으로 보여 주고, 빨간 항목에는 해결 명령을 같이 적어 줍니다. |
+| 💰 **비용 상한** | 실행 한 번당 비용 상한(기본 30달러)을 넘으면 에이전트가 멈춥니다. 모델도 화면에서 고릅니다 (기본 Claude Opus 5.5, 저렴하게는 Sonnet 5.5). |
+
+## 어떻게 흘러가나요
 
 ```
-영상/사진 ──> GUI (127.0.0.1:7880) ──> Claude Code 에이전트 (claude -p, 입력한 API 키)
-                                          │  Real2Worlds2Real의 AGENTS.md / skills를 따라 작업
-                                          ├─ 영상 프레임 확인, 물체·책상·방 파악
-                                          ├─ Blender 4.5로 물체를 편집 가능한 모델로 작성
-                                          ├─ Isaac Sim 5.1 (PhysX)에서 물리 검사, 장면 조립·검수
-                                          └─ runs/<작업>/output/scene.usdz  + 미리보기 + 한국어 요약
+영상/사진 + 할 일 ──▶ GUI (127.0.0.1:7880) ──▶ Claude Code 에이전트 (입력한 API 키)
+                                                │  Real2Worlds2Real 지침을 따라 작업
+                                                ├─ 영상 프레임 확인, 물체·책상·방 파악
+                                                ├─ Blender 4.5로 물체를 편집 가능한 모델로 작성
+                                                ├─ Isaac Sim 5.1 (PhysX)에서 물리 검사, 장면 조립·검수
+                                                └─ runs/<작업>/output/scene.usdz + 미리보기 + 한국어 요약
 ```
 
-- **빠른 모드**: Blender 모델링 + Isaac Sim 물리 검사로 상호작용 가능한 장면을 만듭니다. 필요: Blender 4.5, bubblewrap, Isaac Sim 5.1(docker 이미지), NVIDIA GPU.
-- **정밀 모드**: 한 바퀴 돌며 찍은 영상에서 카메라를 보정해 **미터 단위 장면 + 로봇 배치**까지 합니다. 위에 더해 GPU 재구성 환경(`setup.sh --full`, SAM 3D 등)이 필요합니다.
-- **자동**: 정밀 환경이 있고 로봇을 골랐으면 정밀, 아니면 빠른 모드.
-- 에이전트는 사람에게 질문하지 않고 스스로 판단해 `output/decisions.md`에 기록합니다. 필요한 프로그램이 없으면 `output/BLOCKED.md`에 해결 명령을 적고 멈춥니다.
-- 결과 화면에서 추가 지시(예: "서랍을 열리게 해 줘")를 보내면 같은 에이전트 세션이 이어서 고칩니다.
+## 사용 시나리오
 
-## 설치 (Linux, NVIDIA RTX GPU)
+**1. 실험실 책상을 시뮬레이션으로**
+책상 주변을 30초~2분 동안 천천히 한 바퀴 찍습니다 → 영상을 끌어 놓고 "로봇이 머그컵을 집어 오른쪽 서랍에 넣는다"라고 적습니다 →
+**시뮬레이션 만들기 시작**. 수십 분 뒤 오른쪽 **결과**에서 `scene.usdz`와 미리보기를 확인하고 **Isaac Sim에서 열기**를 누릅니다.
+
+**2. 로봇이 찍힌 영상으로 정확한 배치까지**
+RB-Y1이 화면에 보이게 찍고, 로봇 목록에서 **RB-Y1 + DG-5F-M**을, 재구성 방식에서 **정밀**을 고릅니다.
+에이전트가 로봇 모델을 영상에 맞춰 위치·자세·크기를 찾고, 로봇은 물체로 만들지 않습니다.
+
+**3. 결과를 대화로 다듬기**
+결과 화면에서 추가 지시를 보냅니다: "서랍이 열리고 닫히게 관절을 넣어 줘", "바닥 마찰을 더 높여 줘". 같은 세션이 이어서 고치고 새 결과를 냅니다.
+
+## 빠른 시작
+
+**가장 쉬운 방법: AI에게 맡기기.** Claude Code에 아래 한 줄을 붙여 넣으면 [AGENTS.md](AGENTS.md)를 따라 설치부터 실행, 환경 점검까지 끝냅니다.
+
+```
+https://github.com/Seungtae451/Real_to_sim/blob/main/AGENTS.md 읽고 그대로 따라서 설치하고 실행해 줘
+```
+
+직접 설치하려면 (Linux x86_64, NVIDIA RTX GPU):
 
 ```bash
 sudo apt-get install -y git bubblewrap
 git clone --recursive https://github.com/Seungtae451/Real_to_sim.git
 cd Real_to_sim
-bash scripts/setup.sh            # GUI + Real2Worlds2Real 호스트 환경 + Claude Code + Blender 4.5
-bash scripts/setup.sh --isaac    # Isaac Sim 5.1 / Isaac Lab 2.3 docker 이미지 받기 (약 20 GB, Docker + NVIDIA Container Toolkit 필요)
-bash scripts/setup.sh --full     # (선택) 정밀 모드용 GPU 재구성 환경 (conda, 약 30분, SAM 3D 가중치는 Hugging Face 승인 필요)
-```
-
-`setup.sh`가 하는 일: 서브모듈(real2worlds2real) 받기 → uv 준비 (없으면 `wheels/tools/`에서 풀기) → Python 3.12 `.venv` →
-Real2Worlds2Real 패키지(`real2sim`, `policy_development`, `end_to_end`) 설치 → Claude Code 설치(없을 때, 공식 설치 스크립트) →
-Blender 4.5 LTS(공식 빌드, SHA256 확인) → 점검 → 자체 테스트(가짜 에이전트로 GUI 전체 동작 확인).
-
-GUI 자체는 Python 표준 라이브러리만 씁니다. Real2Worlds2Real 패키지는 PyPI(또는 `PYPI_MIRROR`)에서 받고, 사내 인증서는 `SSL_CERT_FILE=...`로 줍니다.
-이미 Isaac Lab 2.3을 설치해 둔 PC는 docker 대신 GUI 설정에서 **Isaac 실행 방식 = local**, **Isaac Lab 경로**를 넣으면 됩니다.
-
-## 실행
-
-```bash
+bash scripts/setup.sh            # GUI + 파이프라인 환경 + Claude Code + Blender 4.5 (끝에 "selftest passed")
+bash scripts/setup.sh --isaac    # Isaac Sim 5.1 / Isaac Lab 2.3 docker 이미지 (약 20 GB, Docker + NVIDIA Container Toolkit 필요)
 bash scripts/run_gui.sh          # 브라우저에서 http://127.0.0.1:7880/ 이 열립니다
 ```
 
-원격 서버라면 내 PC에서 `ssh -N -L 7880:127.0.0.1:7880 <사용자>@<서버>` 후 `http://localhost:7880/`을 엽니다. 영상은 브라우저에서 끌어 놓으면 서버로 올라갑니다.
+- **원격 서버**라면 내 PC에서 `ssh -N -L 7880:127.0.0.1:7880 <사용자>@<서버>` 후 `http://localhost:7880/`을 엽니다. 영상은 브라우저에 끌어 놓으면 서버로 올라갑니다.
+- **회사망**이라면 `PYPI_MIRROR=https://<미러>/.../simple`, `SSL_CERT_FILE=/path/ca.pem`을 앞에 붙여 `setup.sh`를 실행합니다.
+- **Isaac Lab 2.3을 이미 설치한 PC**는 docker 대신 GUI 설정에서 **Isaac 실행 방식 = local**과 **Isaac Lab 경로**를 넣습니다.
+- **정밀 모드**가 필요하면 `bash scripts/setup.sh --full` (conda 필요, 약 30분, SAM 3D 가중치는 Hugging Face 승인 필요).
 
-## 사용법
+화면이 뜨면:
 
-1. 위쪽에 **Claude API 키**(`sk-ant-...`, [console.anthropic.com](https://console.anthropic.com/)에서 발급)를 넣고 **적용**, **확인**으로 키를 점검합니다. **기억**을 켜면 이 PC의 `~/.config/real2sim_gui/anthropic_key`(권한 600)에 저장됩니다.
-2. 오른쪽 **환경 점검**이 모두 초록(정밀 모드·결과 보기 항목은 노랑이어도 됨)인지 확인합니다. 빨간 항목 밑에 해결 명령이 나옵니다.
-3. 가운데에 영상(또는 사진 여러 장)을 끌어 놓고, 로봇이 할 일을 한국어로 적고, 로봇·결과 범위·재구성 방식을 고른 뒤 **시뮬레이션 만들기 시작**.
-4. 에이전트의 말과 실행한 명령이 실시간으로 나옵니다 (명령 줄을 누르면 결과가 펼쳐짐). 장면 하나에 보통 수십 분~수 시간 걸립니다.
-5. 끝나면 오른쪽 **결과**에 `scene.usdz`, 미리보기 이미지, 한국어 요약이 나옵니다. **Isaac Sim에서 열기**(설정에 Isaac Sim `python.sh` 경로 필요) 또는
-   Isaac Sim 5.1에서 File > Open으로 열고 Play를 누르면 물리가 돌아갑니다.
+1. 위쪽에 **Claude API 키**(`sk-ant-...`, [console.anthropic.com](https://console.anthropic.com/)에서 발급)를 넣고 **적용** → **확인**.
+2. 오른쪽 **환경 점검**이 초록인지 확인합니다 (정밀 모드·결과 보기 항목은 노랑이어도 됩니다).
+3. 영상을 끌어 놓고, 할 일을 적고, 로봇·결과 범위·재구성 방식을 고른 뒤 **시뮬레이션 만들기 시작**.
 
-## 로봇 (RB-Y1, DG-5F-M 손)
+업데이트는 `git pull && git submodule update --init --depth 1 real2worlds2real && bash scripts/setup.sh`입니다. 작업 기록(`runs/`)과 설정은 그대로 남습니다.
 
-`robots/`에 **Rainbow RB-Y1**(기본 그리퍼)과 **RB-Y1 + Tesollo DG-5F-M 양손 교체** URDF가 들어 있고, GUI 로봇 목록 맨 위에 나옵니다.
-영상에 로봇이 찍혀 있으면 에이전트가 이 모델로 로봇 위치와 크기를 맞춥니다. 다른 로봇도 `robots/<이름>/`에 URDF와 `robot.json`을 넣으면 목록에 추가됩니다.
-손 장착 방향·어댑터 두께 조정과 추가 방법은 [robots/README.md](robots/README.md)를 보세요.
+## 상세 문서
 
-## 비용
+| 문서 | 내용 |
+|---|---|
+| [사용자 매뉴얼](docs/MANUAL.md) | 설치, 원격 실행, **촬영 요령**, 화면 설명, 결과 열기, API 키와 비용, 문제 해결, 자주 묻는 질문 |
+| [AGENTS.md](AGENTS.md) | AI 에이전트용 설치·실행 지침 |
+| [robots/README.md](robots/README.md) | RB-Y1 / DG-5F-M 모델, 손 장착 방향 조정, 다른 로봇 추가 |
+| [DESIGN.md](DESIGN.md) | 설계 기록 (구조, 에이전트 실행 방식, 확인한 것과 남은 위험) |
 
-에이전트는 Anthropic API를 쓰므로 입력한 키의 계정에 비용이 청구됩니다. 화면 아래에 턴 수, 토큰, 누적 비용이 표시되고,
-설정의 **비용 상한 (USD)**(기본 30달러, 실행 한 번 기준)을 넘으면 에이전트가 멈춥니다. 모델은 위쪽에서 고릅니다 (기본 Claude Opus 5.5, 저렴하게는 Sonnet 5.5).
+## 지원 환경
 
-## 폴더 구조
+- **OS**: Linux x86_64 (Ubuntu 22.04 / 24.04 권장). Windows·macOS는 지원하지 않습니다.
+- **GPU**: NVIDIA RTX 계열 + 드라이버 (Isaac Sim 5.1 요구 사항). GPU가 없어도 GUI는 켜지지만 장면은 만들 수 없습니다.
+- **필요한 것**: `git`, `bubblewrap`, Docker + NVIDIA Container Toolkit (또는 로컬 Isaac Lab 2.3), 디스크 약 25 GB 이상
+- **네트워크**: 설치할 때, 그리고 실행 중 에이전트가 Anthropic API를 쓸 때 필요합니다.
 
-```
-Real_to_sim/
-├── real2sim_gui/
-│   ├── real2sim_gui.py      # 서버 (127.0.0.1:7880)
-│   ├── page.html            # 화면
-│   ├── agent.py             # 작업 관리, Claude Code 실행 (claude --bare -p, stream-json 파싱), API 키 처리
-│   ├── prompt_template.md   # 에이전트에게 주는 지시 (입력, 환경, 산출물 규칙)
-│   ├── checks.py            # 환경 점검 (claude, Blender, bubblewrap, GPU, Isaac Sim, 정밀 환경)
-│   ├── selftest.py          # 가짜 claude로 전체 흐름 확인 (setup.sh가 실행)
-│   └── tools/open_in_isaac.py  # 결과 USD를 Isaac Sim 창으로 열기
-├── real2worlds2real/        # [submodule] real2worlds2real/real2worlds2real (원본 그대로)
-├── runs/<작업>/              # input/, output/ (scene.usdz, previews/, summary.md), harness/, work/, 로그 (git 제외)
-├── wheels/tools/            # uv 휠 (막힌 네트워크용)
-├── scripts/setup.sh, run_gui.sh
-├── docs/MANUAL.md
-└── DESIGN.md
-```
+## 알아 두세요
 
-## 한계
+- **비용**: 에이전트는 Anthropic API를 쓰므로 입력한 키의 계정에 비용이 청구됩니다. 장면 하나에 보통 수십 분~수 시간 걸립니다.
+- **API 키**: 이 PC의 GUI 프로세스 안에만 있고, **기억**을 켰을 때만 `~/.config/real2sim_gui/anthropic_key`(권한 600)에 저장됩니다. 로그에는 가려서 남습니다.
+- **보안**: GUI는 `127.0.0.1`에서만 열리고, 다른 호스트 이름으로 온 요청은 거절합니다.
+- **품질**: 보이지 않는 부분(뒷면, 내부 등)은 추정이며 요약에 적힙니다. 실제 크기(미터)는 영상 속 기준(체커보드, 로봇 등)이 있어야 근거가 생깁니다.
+- **검증 상태**: GUI, 작업 관리, 에이전트 실행·중지·이어서 실행은 자체 테스트로 확인했지만, GPU 서버에서 실제 영상으로 끝까지 돌린 결과는 아직 없습니다. 첫 실행 결과를 알려 주시면 프롬프트와 설정을 맞추겠습니다.
 
-- 이 저장소를 만든 클라우드 환경에는 GPU·Blender·Isaac Sim이 없어, **실제 영상으로 끝까지 돌린 결과는 아직 없습니다.** GUI, 작업 관리, 에이전트 실행·중지·이어서 실행은
-  가짜 에이전트와 실제 Claude Code CLI(인증 오류까지)로 확인했습니다. 첫 실행 결과를 알려 주시면 프롬프트와 설정을 맞추겠습니다.
-- 장면 품질과 걸리는 시간은 Real2Worlds2Real 파이프라인과 모델에 달려 있습니다. 보이지 않는 부분(뒷면, 내부 등)은 추정이며 요약에 적힙니다.
-- 실제 크기(미터)는 영상 속 기준(체커보드, 로봇 관절 등)이 있어야 근거가 생깁니다. 없으면 추정 크기로 표시됩니다.
+## 크레딧
+
+장면 재구성은 UC Berkeley · UIUC · CMU · NVIDIA 팀의 [Real2Worlds2Real](https://github.com/real2worlds2real/real2worlds2real)
+([arXiv:2611.31098](https://arxiv.org/abs/2611.31098), MIT 라이선스)을 수정 없이 git 서브모듈로 가져다 씁니다.
+RB-Y1 모델은 [Rainbow Robotics rby1-sdk](https://github.com/RainbowRobotics/rby1-sdk)(Apache-2.0), DG-5F-M 모델은 [Tesollo dg5f_ros2](https://github.com/tesollodelto/dg5f_ros2)(BSD-3-Clause)에서 왔습니다.
