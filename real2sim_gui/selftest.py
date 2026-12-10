@@ -1,0 +1,203 @@
+"""End-to-end test of the GUI with a fake `claude` agent (no API key, no GPU, no network). `setup.sh` runs it.
+
+Covers: upload / path add, run creation, the agent command line, stream-json parsing, API-key redaction, outputs,
+follow-up with --resume, stop, Range requests and the request guards.
+"""
+import http.client
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import threading
+import time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import agent
+import real2sim_gui as gui
+
+FAKE_KEY = "sk-ant-test-0123456789abcdefghijklmnop"
+FAKE_CLAUDE = r'''#!/usr/bin/env python3
+import json, os, sys, time
+args = sys.argv[1:]
+if "--version" in args:
+    print("9.9.9 (Claude Code, fake)")
+    sys.exit(0)
+with open(os.environ["FAKE_ARGS_LOG"], "a") as f:
+    f.write(json.dumps(args) + "\n")
+prompt = args[args.index("-p") + 1]
+run = args[args.index("--add-dir") + 1]
+sid = "sess-resumed" if "--resume" in args else "sess-1"
+def out(o):
+    print(json.dumps(o), flush=True)
+out({"type": "system", "subtype": "init", "session_id": sid, "model": args[args.index("--model") + 1], "tools": ["Bash", "Read"]})
+print("stderr-like line with key " + os.environ.get("ANTHROPIC_API_KEY", ""), flush=True)
+out({"type": "assistant", "session_id": sid, "message": {"usage": {"input_tokens": 100, "output_tokens": 20},
+     "content": [{"type": "text", "text": "영상을 확인합니다."},
+                 {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls " + run}}]}})
+out({"type": "user", "session_id": sid, "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "input\noutput", "is_error": False}]}})
+if "SLOW" in prompt:
+    time.sleep(60)
+o = os.path.join(run, "output")
+os.makedirs(os.path.join(o, "previews"), exist_ok=True)
+open(os.path.join(o, "scene.usda"), "w").write("#usda 1.0\n")
+open(os.path.join(o, "previews", "view.png"), "wb").write(b"\x89PNG\r\n\x1a\n")
+open(os.path.join(o, "summary.md"), "w").write("# 요약\n테스트 장면\n")
+json.dump({"status": "done", "scene": "scene.usda", "route": "quick", "notes": "fake"}, open(os.path.join(o, "result.json"), "w"))
+out({"type": "result", "subtype": "success", "is_error": False, "result": "완료", "session_id": sid,
+     "total_cost_usd": 0.12, "num_turns": 3})
+'''
+
+
+def check(cond, what):
+    if not cond:
+        raise AssertionError(what)
+    print("  ok ", what)
+
+
+def req(port, method, path, body=None, headers=None, raw=False):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    h = {"Host": f"127.0.0.1:{port}"}
+    if body is not None and not raw:
+        body = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    h.update(headers or {})
+    c.request(method, path, body=body, headers=h)
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r.status, data, dict(r.getheaders())
+
+
+def wait_status(port, rid, want, timeout=30):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        _, d, _ = req(port, "GET", f"/api/run?id={rid}")
+        st = json.loads(d)
+        if st["run"]["status"] == want and not st["run"]["running"]:
+            return st
+        time.sleep(0.2)
+    raise AssertionError(f"run did not reach {want}: {st['run']['status']}")
+
+
+def run():
+    tmp = Path(tempfile.mkdtemp(prefix="real2sim_gui_test_"))
+    try:
+        # isolate every path the app writes
+        agent.RUNS, agent.UPLOADS = tmp / "runs", tmp / "runs/_uploads"
+        agent.SETTINGS_FILE, agent.KEY_FILE = tmp / "settings.json", tmp / "cfg/anthropic_key"
+        fake = tmp / "bin/claude"
+        fake.parent.mkdir()
+        fake.write_text(FAKE_CLAUDE.replace("#!/usr/bin/env python3", "#!" + sys.executable))
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        os.environ["FAKE_ARGS_LOG"] = str(tmp / "args.jsonl")
+        os.environ.pop("ANTHROPIC_API_KEY", None)
+        agent.save_settings({"claude": str(fake)})
+        gui.APP.update(settings=agent.load_settings(), mgr=agent.Manager())
+        gui.APP["checks"] = []
+        r2w_ok = (agent.R2W / "AGENTS.md").exists()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), gui.Handler)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        print("server", port)
+
+        # guards
+        s, _, _ = req(port, "GET", "/api/state", headers={"Host": "evil.example:80"})
+        check(s == 403, "foreign Host header refused")
+        s, _, _ = req(port, "POST", "/api/upload?name=a.mp4", b"x" * 10, {"Content-Type": "application/octet-stream"}, raw=True)
+        check(s == 403, "upload without X-Real2Sim header refused")
+        s, d, _ = req(port, "POST", "/api/key", {"key": "bad key!"})
+        check(s == 400, "malformed API key rejected")
+
+        # key
+        s, d, _ = req(port, "POST", "/api/key", {"key": FAKE_KEY, "remember": True})
+        st = json.loads(d)
+        check(s == 200 and st["key"]["set"] and FAKE_KEY not in d.decode(), "API key set, never echoed back")
+        check(oct(agent.KEY_FILE.stat().st_mode & 0o777) == "0o600", "remembered key file is mode 600")
+
+        # upload + path
+        video = bytes(range(256)) * 4000
+        s, d, _ = req(port, "POST", "/api/upload?name=room%20scan.mp4", video,
+                      {"Content-Type": "application/octet-stream", "X-Real2Sim": "1"}, raw=True)
+        up = json.loads(d)
+        check(s == 200 and Path(up["path"]).stat().st_size == len(video), "video upload stored")
+        s, d, h = req(port, "GET", "/api/media?path=" + up["path"], headers={"Range": "bytes=10-19"})
+        check(s == 206 and d == video[10:20] and h["Content-Range"] == f"bytes 10-19/{len(video)}", "Range request")
+        s, _, _ = req(port, "GET", "/api/media?path=/etc/passwd")
+        check(s == 400, "arbitrary file not served")
+        photo = tmp / "desk.jpg"
+        photo.write_bytes(b"\xff\xd8\xff")
+        s, d, _ = req(port, "POST", "/api/addpath", {"path": str(photo)})
+        check(s == 200 and json.loads(d)["kind"] == "image", "local path added")
+
+        if not r2w_ok:
+            print("  skip agent run tests: real2worlds2real submodule not checked out")
+            return 0
+        # create + run
+        s, d, _ = req(port, "POST", "/api/create", {"videos": [up["path"], str(photo)], "task": "책상 위 컵 옮기기",
+                                                    "name": "desk test", "robot": "franka_panda", "goal": "scene",
+                                                    "route": "quick", "start": True})
+        check(s == 200, f"run created and started {d[:200]!r}")
+        rid = json.loads(d)["id"]
+        st = wait_status(port, rid, "done")
+        rd = agent.RUNS / rid
+        check(not Path(up["path"]).exists() and any((rd / "input").glob("*.mp4")), "upload moved into the run")
+        check(photo.exists(), "local original kept")
+        args = json.loads((tmp / "args.jsonl").read_text().splitlines()[0])
+        print("   agent argv:", [a if len(a) < 80 else a[:60] + "…" for a in args])
+        check(args[args.index("--model") + 1] == "claude-opus-5-5" and "--add-dir" in args
+              and "--permission-mode" in args and "--bare" in args and args[args.index("--max-budget-usd") + 1] == "30"
+              and "--resume" not in args, "agent command line")
+        prompt = args[args.index("-p") + 1]
+        check("책상 위 컵 옮기기" in prompt and str(rd / "output") in prompt and "Franka Panda" in prompt, "prompt filled")
+        kinds = [e["k"] for e in st["events"]]
+        check(kinds[:2] == ["user", "sys"] and "say" in kinds and "tool" in kinds and "result" in kinds
+              and kinds[-1] == "end", f"events parsed {kinds}")
+        everything = (rd / "stream.jsonl").read_text() + (rd / "events.jsonl").read_text() + (rd / "run.json").read_text()
+        check(FAKE_KEY not in everything and "[API_KEY]" in everything, "API key redacted in logs")
+        check(st["run"]["session_id"] == "sess-1" and st["run"]["cost_usd"] == 0.12 and st["run"]["tokens_in"] == 100,
+              "session, cost, tokens recorded")
+        out = st["outputs"]
+        check(any(f["kind"] == "usd" for f in out["files"]) and "summary.md" in out["texts"]
+              and st["run"]["result_status"] == "done", "outputs listed")
+        runner = json.loads((rd / "work/scene-physx51-runner.json").read_text())
+        check(runner["argv"][0] == str(agent.R2W / "real2sim/scripts/run_isaac_sim51.sh"), "scene runner path rewritten")
+        s, d, _ = req(port, "GET", f"/api/media?run={rid}&rel=output/summary.md")
+        check(s == 200 and "테스트 장면" in d.decode(), "run file served")
+        s, _, _ = req(port, "GET", f"/api/media?run={rid}&rel=../../settings.json")
+        check(s == 400, "path traversal refused")
+
+        # follow-up resumes the session
+        s, d, _ = req(port, "POST", "/api/followup", {"id": rid, "text": "컵을 더 크게"})
+        check(s == 200, "follow-up started")
+        st = wait_status(port, rid, "done")
+        args = json.loads((tmp / "args.jsonl").read_text().splitlines()[-1])
+        check(args[args.index("--resume") + 1] == "sess-1" and "컵을 더 크게" in args[args.index("-p") + 1], "follow-up uses --resume")
+        check(st["run"]["cost_total"] == 0.24, "cost accumulates over turns")
+
+        # stop
+        s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "SLOW", "start": True})
+        rid2 = json.loads(d)["id"]
+        time.sleep(1.0)
+        s, _, _ = req(port, "POST", "/api/delete", {"id": rid2})
+        check(s == 400, "running run cannot be deleted")
+        req(port, "POST", "/api/stop", {"id": rid2})
+        wait_status(port, rid2, "stopped", 20)
+        check(True, "stop ends the agent")
+        s, d, _ = req(port, "POST", "/api/delete", {"id": rid2})
+        check(s == 200 and not (agent.RUNS / rid2).exists(), "run deleted")
+
+        # page
+        s, d, _ = req(port, "GET", "/")
+        check(s == 200 and b"Real <b>to Sim</b>" in d, "page served")
+        server.shutdown()
+        print("selftest passed")
+        return 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(run())

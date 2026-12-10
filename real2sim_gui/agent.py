@@ -1,0 +1,614 @@
+"""Runs of the Real2Worlds2Real pipeline driven by a headless Claude Code agent.
+
+A run is one folder `runs/<id>/`:
+    run.json        request, status, Claude session id, cost and turn count
+    input/          the uploaded / copied videos and photos (unchanged)
+    prompt.md       the exact prompt given to the agent (first turn) and follow-ups appended
+    stream.jsonl    the raw `claude -p --output-format stream-json` lines (API key redacted)
+    events.jsonl    compact events shown in the page
+    harness/        `--runs` parent of real2sim-harness tasks
+    work/           agent scratch (frames, scripts)
+    output/         deliverables: scene.usdz, previews/, summary.md, result.json, BLOCKED.md
+The API key lives only in this process's memory (or ~/.config/real2sim_gui/anthropic_key, mode 600, if the person
+asks to remember it); it is passed to the agent through its environment and redacted from every log line.
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+R2W = ROOT / "real2worlds2real"
+RUNS = ROOT / "runs"
+UPLOADS = RUNS / "_uploads"
+SETTINGS_FILE = ROOT / "settings.json"
+KEY_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "real2sim_gui" / "anthropic_key"
+
+MODELS = [
+    ("claude-opus-5-5", "Claude Opus 5.5 (권장)"),
+    ("claude-fable-5-2", "Claude Fable 5.2"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (저렴)"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5 (가장 저렴, 품질 낮음)"),
+]
+ROBOTS = [
+    ("vega_1p_sharpa", "Dexmate Vega 1P + Sharpa 손 (저장소 기본)"),
+    ("franka_panda", "Franka Panda"),
+    ("ur10e", "Universal Robots UR10e"),
+    ("unitree_g1", "Unitree G1"),
+    ("none", "로봇 없음 (환경만)"),
+]
+GOALS = [("scene", "장면 전체"), ("object", "물체 하나")]
+ROUTES = [("auto", "자동"), ("quick", "빠른 (Blender 모델링 + Isaac Sim)"),
+          ("metric", "정밀 (미터 단위, 로봇 배치, GPU 재구성 환경 필요)")]
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic"}
+USD_EXT = {".usd", ".usda", ".usdc", ".usdz"}
+# Claude Code tools the agent may use without asking (headless: an unlisted tool is denied, never prompted).
+ALLOWED_TOOLS = ["Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "LS", "TodoWrite", "Task",
+                 "NotebookEdit", "WebFetch", "WebSearch"]
+DEFAULT_SETTINGS = {
+    "model": "claude-opus-5-5",
+    "blender": "",              # empty: auto (real2sim/third_party/blender/current/blender, then PATH)
+    "isaac_runtime": "docker",  # docker | apptainer | local
+    "isaac_image": "nvcr.io/nvidia/isaac-lab:2.3.0",
+    "isaaclab_root": "",
+    "isaac_python": "",         # Isaac Sim python.sh (or a python with the isaacsim package) used to open results
+    "claude": "",               # empty: `claude` on PATH or ~/.local/bin/claude
+    "max_budget_usd": 30,       # --max-budget-usd per agent launch; 0 = no limit
+}
+
+
+def load_settings():
+    s = dict(DEFAULT_SETTINGS)
+    try:
+        s.update({k: v for k, v in json.loads(SETTINGS_FILE.read_text("utf-8")).items() if k in DEFAULT_SETTINGS})
+    except (OSError, ValueError):
+        pass
+    return s
+
+
+def save_settings(new):
+    s = load_settings()
+    for k, v in new.items():
+        if k not in DEFAULT_SETTINGS:
+            continue
+        if k == "max_budget_usd":
+            v = max(0.0, min(float(v or 0), 10000.0))
+        elif k == "isaac_runtime" and v not in ("docker", "apptainer", "local"):
+            raise ValueError("isaac_runtime")
+        elif k == "model" and v not in dict(MODELS):
+            raise ValueError("model")
+        else:
+            v = str(v).strip()
+        s[k] = v
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s, indent=2, ensure_ascii=False), "utf-8")
+    tmp.replace(SETTINGS_FILE)
+    return s
+
+
+def find_blender(s):
+    for cand in (s.get("blender"), str(R2W / "real2sim/third_party/blender/current/blender"), shutil.which("blender")):
+        if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
+            return str(Path(cand))
+    return None
+
+
+def find_claude(s):
+    for cand in (s.get("claude"), shutil.which("claude"), str(Path.home() / ".local/bin/claude"),
+                 str(ROOT / ".tools/bin/claude")):
+        if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
+            return str(Path(cand))
+    return None
+
+
+def host_python():
+    p = ROOT / ".venv/bin/python"
+    return str(p) if p.exists() else None
+
+
+def recon_env():
+    p = R2W / "real2sim/envs/recon/bin/python"
+    return str(p) if p.exists() else None
+
+
+# ---------------------------------------------------------------- API key
+
+class Key:
+    value = ""
+
+    @classmethod
+    def load(cls):
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            cls.value = os.environ["ANTHROPIC_API_KEY"].strip()
+        elif KEY_FILE.is_file():
+            cls.value = KEY_FILE.read_text("utf-8").strip()
+
+    @classmethod
+    def set(cls, key, remember):
+        key = (key or "").strip()
+        if key and not re.fullmatch(r"[A-Za-z0-9_\-]{20,300}", key):
+            raise ValueError("API 키 형식이 아닙니다 (sk-ant-... 형태).")
+        cls.value = key
+        if remember and key:
+            KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(KEY_FILE.parent, 0o700)
+            fd = os.open(KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(key)
+        elif not remember and KEY_FILE.exists():
+            KEY_FILE.unlink()
+
+    @classmethod
+    def masked(cls):
+        v = cls.value
+        return (v[:7] + "…" + v[-4:]) if len(v) > 12 else ("설정됨" if v else "")
+
+    @classmethod
+    def redact(cls, text):
+        return text.replace(cls.value, "[API_KEY]") if cls.value and len(cls.value) > 8 else text
+
+
+def verify_key(key=None):
+    """Ask the Anthropic API which models this key can use (GET /v1/models). Returns (ok, message, model ids)."""
+    import urllib.error
+    import urllib.request
+    key = (key or Key.value).strip()
+    if not key:
+        return False, "API 키를 입력하세요.", []
+    req = urllib.request.Request("https://api.anthropic.com/v1/models?limit=100",
+                                 headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            ids = [m.get("id", "") for m in json.loads(r.read()).get("data", [])]
+        return True, f"키 확인됨 (모델 {len(ids)}개 사용 가능)", ids
+    except urllib.error.HTTPError as e:
+        msg = {401: "키가 올바르지 않습니다 (401).", 403: "이 키로는 권한이 없습니다 (403)."}.get(e.code, f"HTTP {e.code}")
+        return False, msg, []
+    except Exception as e:  # noqa: BLE001 - network problems are shown in the page
+        return False, f"Anthropic API에 연결하지 못했습니다: {type(e).__name__}: {e}", []
+
+
+# ---------------------------------------------------------------- runs
+
+def _now():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _slug(text):
+    s = re.sub(r"[^A-Za-z0-9가-힣_-]+", "_", text.strip())[:40].strip("_")
+    return s or "run"
+
+
+def _write_json(path, data):
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), "utf-8")
+    tmp.replace(path)
+
+
+def safe_child(base, rel):
+    p = (base / rel).resolve()
+    if p != base.resolve() and base.resolve() not in p.parents:
+        raise ValueError("허용되지 않은 경로")
+    return p
+
+
+def summarize_tool(name, inp):
+    """One line for a tool call."""
+    if not isinstance(inp, dict):
+        return str(inp)[:300]
+    for k in ("command", "file_path", "pattern", "path", "url", "query", "description", "prompt"):
+        if inp.get(k):
+            return str(inp[k]).replace("\n", " ⏎ ")[:400]
+    return json.dumps(inp, ensure_ascii=False)[:300]
+
+
+def _result_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out = []
+        for c in content:
+            if isinstance(c, dict) and c.get("type") == "text":
+                out.append(c.get("text", ""))
+            elif isinstance(c, dict) and c.get("type") == "image":
+                out.append("[이미지]")
+        return "\n".join(out)
+    return str(content)
+
+
+def parse_stream_line(line):
+    """Map one stream-json line to (meta updates, list of page events). Non-JSON lines become log events."""
+    line = line.rstrip("\n")
+    if not line.strip():
+        return {}, []
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return {}, [{"k": "log", "text": line[:2000]}]
+    meta, events = {}, []
+    t = msg.get("type")
+    if msg.get("session_id"):
+        meta["session_id"] = msg["session_id"]
+    if t == "system" and msg.get("subtype") == "init":
+        meta["model_used"] = msg.get("model", "")
+        events.append({"k": "sys", "text": f"에이전트 시작 (모델 {msg.get('model', '?')}, 도구 {len(msg.get('tools', []))}개)"})
+    elif t == "system" and msg.get("subtype") == "api_retry":
+        events.append({"k": "sys", "err": True, "text": f"API 재시도 {msg.get('attempt')}: "
+                       f"{msg.get('error_status', '')} {msg.get('error', '')}".strip()})
+    elif t == "assistant":
+        m = msg.get("message", {})
+        usage = m.get("usage") or {}
+        if usage:
+            meta["_usage"] = usage
+        for c in m.get("content", []) or []:
+            if c.get("type") == "text" and c.get("text", "").strip():
+                events.append({"k": "say", "text": c["text"].strip()[:8000]})
+            elif c.get("type") == "tool_use":
+                events.append({"k": "tool", "name": c.get("name", "?"), "id": c.get("id", ""),
+                               "text": summarize_tool(c.get("name"), c.get("input"))})
+    elif t == "user":
+        for c in (msg.get("message", {}).get("content") or []):
+            if isinstance(c, dict) and c.get("type") == "tool_result":
+                txt = _result_text(c.get("content")).strip()
+                events.append({"k": "result", "id": c.get("tool_use_id", ""), "err": bool(c.get("is_error")),
+                               "text": (txt[:1500] + (" …" if len(txt) > 1500 else ""))})
+    elif t == "result":
+        meta["cost_usd"] = msg.get("total_cost_usd")
+        meta["turns"] = msg.get("num_turns")
+        meta["final_error"] = bool(msg.get("is_error"))
+        text = msg.get("result") or msg.get("subtype", "")
+        events.append({"k": "end", "err": bool(msg.get("is_error")), "text": str(text)[:8000]})
+    return meta, events
+
+
+class Run:
+    def __init__(self, folder):
+        self.dir = Path(folder)
+        self.meta = json.loads((self.dir / "run.json").read_text("utf-8"))
+        self.proc = None
+        self.lock = threading.RLock()
+        self.events = []
+        ev = self.dir / "events.jsonl"
+        if ev.exists():
+            for line in ev.read_text("utf-8").splitlines():
+                try:
+                    self.events.append(json.loads(line))
+                except ValueError:
+                    pass
+        if self.meta.get("status") == "running":  # the GUI was closed while the agent ran
+            self.meta["status"] = "stopped"
+            self.save()
+
+    @property
+    def id(self):
+        return self.meta["id"]
+
+    def save(self):
+        _write_json(self.dir / "run.json", self.meta)
+
+    def add_event(self, e):
+        e = dict(e, i=len(self.events), ts=time.strftime("%H:%M:%S"))
+        e["text"] = Key.redact(e.get("text", ""))
+        self.events.append(e)
+        with open(self.dir / "events.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+
+    def summary(self):
+        m = self.meta
+        return {"id": m["id"], "name": m["name"], "status": m.get("status"), "created": m.get("created"),
+                "cost_usd": m.get("cost_usd"), "turns": m.get("turns"), "result": m.get("result_status")}
+
+    def outputs(self):
+        out = self.dir / "output"
+        files = []
+        if out.exists():
+            for p in sorted(out.rglob("*")):
+                if p.is_file() and len(files) < 400:
+                    files.append({"rel": str(p.relative_to(self.dir)), "size": p.stat().st_size,
+                                  "kind": kind_of(p)})
+        # USD files the harness produced but the agent has not copied yet
+        extra = []
+        hz = self.dir / "harness"
+        if hz.exists():
+            for p in sorted(hz.rglob("*")):
+                if p.suffix.lower() in USD_EXT and p.is_file() and len(extra) < 50:
+                    extra.append({"rel": str(p.relative_to(self.dir)), "size": p.stat().st_size, "kind": "usd"})
+        texts = {}
+        for name in ("summary.md", "BLOCKED.md", "decisions.md", "result.json"):
+            p = out / name
+            if p.is_file():
+                texts[name] = p.read_text("utf-8", errors="replace")[:20000]
+        return {"files": files, "harness_usd": extra, "texts": texts}
+
+    def state(self, since=0):
+        return {"run": dict(self.meta, running=self.running()), "events": self.events[since:],
+                "n_events": len(self.events), "outputs": self.outputs(),
+                "inputs": [str(p.relative_to(self.dir)) for p in sorted((self.dir / "input").glob("*"))]}
+
+    def running(self):
+        return self.proc is not None and self.proc.poll() is None
+
+
+def kind_of(p):
+    s = p.suffix.lower()
+    if s in USD_EXT:
+        return "usd"
+    if s in IMAGE_EXT:
+        return "image"
+    if s in VIDEO_EXT:
+        return "video"
+    if s in (".md", ".txt", ".json", ".log"):
+        return "text"
+    return "file"
+
+
+class Manager:
+    def __init__(self):
+        RUNS.mkdir(parents=True, exist_ok=True)
+        self.runs = {}
+        for f in sorted(RUNS.glob("*/run.json")):
+            try:
+                r = Run(f.parent)
+                self.runs[r.id] = r
+            except (OSError, ValueError, KeyError):
+                pass
+
+    def list(self):
+        return sorted((r.summary() for r in self.runs.values()), key=lambda s: s["created"] or "", reverse=True)
+
+    def get(self, rid):
+        if rid not in self.runs:
+            raise ValueError("알 수 없는 작업")
+        return self.runs[rid]
+
+    # -- creation
+    def create(self, req, settings):
+        videos = [Path(v).expanduser() for v in req.get("videos", []) if str(v).strip()]
+        if not videos:
+            raise ValueError("영상(또는 사진)을 하나 이상 넣어 주세요.")
+        for v in videos:
+            if not v.is_file():
+                raise ValueError(f"파일이 없습니다: {v}")
+            if v.suffix.lower() not in VIDEO_EXT | IMAGE_EXT:
+                raise ValueError(f"영상/사진 파일이 아닙니다: {v.name}")
+        task = (req.get("task") or "").strip()
+        if not task:
+            raise ValueError("무엇을 시뮬레이션할지 설명을 적어 주세요.")
+        robot = req.get("robot", "vega_1p_sharpa")
+        goal = req.get("goal", "scene")
+        route = req.get("route", "auto")
+        if robot not in dict(ROBOTS) or goal not in dict(GOALS) or route not in dict(ROUTES):
+            raise ValueError("robot / goal / route")
+        rid = time.strftime("%Y%m%d-%H%M%S") + "-" + _slug(req.get("name") or videos[0].stem)
+        d = RUNS / rid
+        for sub in ("input", "harness", "work", "output/previews"):
+            (d / sub).mkdir(parents=True, exist_ok=True)
+        stored = []
+        for v in videos:
+            dst = d / "input" / v.name
+            n = 1
+            while dst.exists():
+                dst = d / "input" / f"{v.stem}_{n}{v.suffix}"
+                n += 1
+            if UPLOADS in v.resolve().parents:
+                shutil.move(str(v), dst)   # an upload belongs to this run now
+            else:
+                shutil.copy2(v, dst)       # keep the person's original where it is
+            stored.append(dst.name)
+        meta = {"id": rid, "name": (req.get("name") or videos[0].stem).strip()[:80], "created": _now(),
+                "status": "ready", "request": {"videos": stored, "task": task, "robot": robot, "goal": goal,
+                                               "route": route, "metric_scale": bool(req.get("metric_scale")),
+                                               "extra": (req.get("extra") or "").strip()},
+                "model": settings["model"], "session_id": None, "cost_usd": None, "turns": None,
+                "cost_total": 0.0}
+        _write_json(d / "run.json", meta)
+        r = Run(d)
+        self.runs[rid] = r
+        return r
+
+    # -- agent process
+    def build_prompt(self, r, settings):
+        q = r.meta["request"]
+        tpl = (HERE / "prompt_template.md").read_text("utf-8")
+        runner = write_scene_runner(r.dir)
+        rt = settings["isaac_runtime"]
+        rt_detail = {"docker": f"image {settings['isaac_image']}", "apptainer": f"image {settings['isaac_image']}",
+                     "local": f"Isaac Lab at {settings['isaaclab_root'] or '(not set)'}"}[rt]
+        require = []
+        if q.get("metric_scale"):
+            require.append("metric_scale")
+        if q["robot"] != "none":
+            require.append("robot_placed (only with the metric route)")
+        return tpl.format(
+            r2w=R2W, run=r.dir, videos=", ".join(f"`{r.dir / 'input' / v}`" for v in q["videos"]),
+            task=q["task"], robot=dict(ROBOTS)[q["robot"]] + f" (`{q['robot']}`, see real2sim/assets/robots)",
+            goal={"scene": "scene (a whole interactive scene twin)", "object": "object (one editable object twin)"}[q["goal"]],
+            route=q["route"], require=", ".join(require) or "none", extra=q.get("extra") or "none",
+            python=host_python() or "python3 (no .venv found: run scripts/setup.sh)",
+            blender=find_blender(settings) or "NOT FOUND (run scripts/setup.sh --blender)",
+            runtime=rt, runtime_detail=rt_detail, scene_runner=runner,
+            recon_env=recon_env() or "not installed (metric route unavailable; scripts/setup.sh --full)")
+
+    def agent_env(self, settings):
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "OPENAI_API_KEY")}
+        env["ANTHROPIC_API_KEY"] = Key.value
+        env["ASTRA_REPO"] = str(R2W)
+        env["PYTHONPATH"] = os.pathsep.join(str(R2W / p) for p in ("real2sim/src", "policy_development/src", "end_to_end/src"))
+        paths = [str(R2W / "bin")]
+        if (ROOT / ".venv/bin").exists():
+            paths.append(str(ROOT / ".venv/bin"))
+            env["VIRTUAL_ENV"] = str(ROOT / ".venv")
+        b = find_blender(settings)
+        if b:
+            paths.append(str(Path(b).parent))
+            env["BLENDER"] = b
+        env["PATH"] = os.pathsep.join(paths + [env.get("PATH", "")])
+        env["REAL2SIM_ISAAC_PROFILE"] = "5.1"
+        env["REAL2SIM_SIM_RUNTIME"] = settings["isaac_runtime"]
+        if settings["isaac_runtime"] in ("docker", "apptainer") and settings["isaac_image"]:
+            env["REAL2SIM_ISAAC_IMAGE"] = settings["isaac_image"]
+        if settings["isaaclab_root"]:
+            env["REAL2SIM_ISAACLAB_ROOT"] = settings["isaaclab_root"]
+        env.setdefault("DISABLE_AUTOUPDATER", "1")
+        return env
+
+    def start(self, rid, settings, followup=None):
+        r = self.get(rid)
+        with r.lock:
+            if r.running():
+                raise ValueError("이미 실행 중입니다.")
+            if not Key.value:
+                raise ValueError("위쪽에 Claude API 키를 먼저 넣어 주세요.")
+            claude = find_claude(settings)
+            if not claude:
+                raise ValueError("Claude Code(claude 명령)가 없습니다. bash scripts/setup.sh 를 실행하세요.")
+            if not (R2W / "AGENTS.md").exists():
+                raise ValueError("real2worlds2real 서브모듈이 비어 있습니다. bash scripts/setup.sh 를 실행하세요.")
+            resume = r.meta.get("session_id") if followup is not None else None
+            if followup is not None and not resume:
+                raise ValueError("이어갈 세션이 없습니다. 처음부터 실행하세요.")
+            if followup is not None:
+                prompt = ("The person added this instruction in the GUI (may be Korean). Continue the same task with it, "
+                          "and update the deliverables in the output folder:\n\n" + followup.strip())
+            else:
+                prompt = self.build_prompt(r, settings)
+            with open(r.dir / "prompt.md", "a", encoding="utf-8") as f:
+                f.write(f"\n\n<!-- {_now()} {'follow-up' if resume else 'start'} -->\n\n{prompt}\n")
+            model = settings["model"]
+            # --bare: auth strictly by ANTHROPIC_API_KEY, none of the person's own hooks, plugins, MCP servers or
+            # CLAUDE.md files leak into the run.
+            cmd = [claude, "--bare", "--strict-mcp-config", "-p", prompt, "--output-format", "stream-json", "--verbose",
+                   "--model", model,
+                   "--permission-mode", "acceptEdits", "--allowedTools", ",".join(ALLOWED_TOOLS),
+                   "--add-dir", str(r.dir)]
+            if settings.get("max_budget_usd"):
+                cmd += ["--max-budget-usd", f"{float(settings['max_budget_usd']):g}"]
+            if resume:
+                cmd += ["--resume", resume]
+            r.add_event({"k": "user", "text": followup.strip() if followup is not None else
+                         f"작업 시작: {r.meta['request']['task']}"})
+            r.meta.update(status="running", model=model, started=_now(), cost_usd=None, turns=None)
+            r.save()
+            r.proc = subprocess.Popen(cmd, cwd=str(R2W), env=self.agent_env(settings), stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                      errors="replace", start_new_session=True)
+            r.stopping = False
+            threading.Thread(target=self._pump, args=(r, r.proc), daemon=True).start()
+        return r
+
+    def _pump(self, r, proc):
+        raw = open(r.dir / "stream.jsonl", "a", encoding="utf-8")
+        try:
+            for line in proc.stdout:
+                raw.write(Key.redact(line))
+                raw.flush()
+                meta, events = parse_stream_line(line)
+                with r.lock:
+                    usage = meta.pop("_usage", None)
+                    if usage:
+                        r.meta["tokens_in"] = (r.meta.get("tokens_in") or 0) + int(usage.get("input_tokens") or 0) \
+                            + int(usage.get("cache_read_input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
+                        r.meta["tokens_out"] = (r.meta.get("tokens_out") or 0) + int(usage.get("output_tokens") or 0)
+                    if meta.get("cost_usd") is not None:
+                        r.meta["cost_total"] = round((r.meta.get("cost_total") or 0) + float(meta["cost_usd"]), 4)
+                    r.meta.update({k: v for k, v in meta.items() if v is not None})
+                    for e in events:
+                        if e["k"] == "say":
+                            r.last_say = e["text"]
+                        elif e["k"] == "end":
+                            if e["text"] == getattr(r, "last_say", None):  # the final reply was already shown
+                                e["text"] = "실패로 끝났습니다." if e.get("err") else "에이전트가 작업을 마쳤습니다."
+                            if e.get("err") and "Authentication" in e["text"] + getattr(r, "last_say", ""):
+                                r.add_event(e)
+                                e = {"k": "sys", "err": True, "text": "API 키 인증 실패: 위쪽 '확인' 버튼으로 키를 점검하세요."}
+                        r.add_event(e)
+        finally:
+            raw.close()
+            code = proc.wait()
+            with r.lock:
+                res = read_result(r.dir)
+                r.meta["result_status"] = res.get("status")
+                if getattr(r, "stopping", False):
+                    r.meta["status"] = "stopped"
+                elif code == 0 and not r.meta.get("final_error"):
+                    r.meta["status"] = "done"
+                else:
+                    r.meta["status"] = "failed"
+                    r.add_event({"k": "sys", "err": True, "text": f"에이전트가 종료 코드 {code}로 끝났습니다."})
+                r.meta["finished"] = _now()
+                r.save()
+
+    def stop(self, rid):
+        r = self.get(rid)
+        p = r.proc
+        if not r.running():
+            return r
+        r.stopping = True
+        r.add_event({"k": "sys", "text": "중지 요청"})
+
+        def kill():
+            for sig, wait in ((signal.SIGINT, 5), (signal.SIGTERM, 5), (signal.SIGKILL, 0)):
+                try:
+                    os.killpg(p.pid, sig)
+                except ProcessLookupError:
+                    return
+                t0 = time.time()
+                while time.time() - t0 < wait:
+                    if p.poll() is not None:
+                        return
+                    time.sleep(0.2)
+        threading.Thread(target=kill, daemon=True).start()
+        return r
+
+    def delete(self, rid):
+        r = self.get(rid)
+        if r.running():
+            raise ValueError("실행 중인 작업은 지울 수 없습니다. 먼저 중지하세요.")
+        shutil.rmtree(r.dir)
+        del self.runs[rid]
+
+
+def read_result(d):
+    try:
+        return json.loads((Path(d) / "output/result.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def write_scene_runner(run_dir):
+    """Scene adapter configuration for the Isaac Sim 5.1 PhysX runner, from the upstream example with real paths."""
+    src = R2W / "real2sim/examples/scene-physx51-runner.json"
+    dst = Path(run_dir) / "work/scene-physx51-runner.json"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cfg = json.loads(src.read_text("utf-8"))
+        cfg["argv"] = [str(R2W / "real2sim/scripts/run_isaac_sim51.sh") if a.endswith("/scripts/run_isaac_sim51.sh") else a
+                       for a in cfg.get("argv", [])]
+        _write_json(dst, cfg)
+    except (OSError, ValueError):
+        return str(src)
+    return str(dst)
+
+
+def new_upload_path(name):
+    UPLOADS.mkdir(parents=True, exist_ok=True)
+    base = Path(name).name
+    if Path(base).suffix.lower() not in VIDEO_EXT | IMAGE_EXT:
+        raise ValueError("영상(mp4, mov, mkv, webm, avi) 또는 사진(jpg, png) 파일만 올릴 수 있습니다.")
+    return UPLOADS / f"{uuid.uuid4().hex[:8]}_{_slug(Path(base).stem)}{Path(base).suffix.lower()}"
+
+
+def isaac_open_command(settings, usd):
+    py = settings.get("isaac_python") or ""
+    script = str(HERE / "tools/open_in_isaac.py")
+    if not py:
+        return None
+    return [py, script, "--usd", str(usd)]

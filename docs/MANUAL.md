@@ -1,0 +1,243 @@
+# Real to Sim GUI 사용자 매뉴얼
+
+실제 환경을 찍은 영상으로 **Isaac Sim에서 돌아가는 시뮬레이션 장면(USD)** 을 만드는 로컬 GUI입니다.
+재구성은 [Real2Worlds2Real](https://github.com/real2worlds2real/real2worlds2real) 파이프라인이 하고, 그 파이프라인을 **Claude Code 에이전트**가
+입력한 Claude API 키로 실행합니다. 화면의 버튼은 한국어이므로 본문에서 화면에 보이는 이름을 그대로 **굵게** 씁니다.
+
+---
+
+## 목차
+
+1. [한눈에 보기](#1-한눈에-보기)
+2. [설치](#2-설치)
+3. [실행](#3-실행)
+4. [촬영 요령](#4-촬영-요령)
+5. [화면 구성](#5-화면-구성)
+6. [작업 만들기](#6-작업-만들기)
+7. [진행 보기, 추가 지시, 중지](#7-진행-보기-추가-지시-중지)
+8. [결과 열기 (Isaac Sim)](#8-결과-열기-isaac-sim)
+9. [API 키와 비용](#9-api-키와-비용)
+10. [파일과 폴더](#10-파일과-폴더)
+11. [문제 해결](#11-문제-해결)
+12. [자주 묻는 질문](#12-자주-묻는-질문)
+
+---
+
+## 1. 한눈에 보기
+
+| 항목 | 내용 |
+|---|---|
+| 형태 | 표준 라이브러리만 쓰는 Python 서버 (`real2sim_gui/real2sim_gui.py`) + 브라우저 화면 |
+| 주소 | `http://127.0.0.1:7880/` (127.0.0.1에서만 열림) |
+| 입력 | 환경을 찍은 영상(mp4, mov, mkv, webm, avi) 또는 사진 여러 장 + 할 일 설명(한국어 가능) |
+| 결과 | `runs/<작업>/output/scene.usdz` (Isaac Sim 5.1에서 File > Open), 미리보기 이미지, 한국어 요약 |
+| 재구성 코드 | Real2Worlds2Real (UC Berkeley · UIUC · CMU · NVIDIA, MIT 라이선스), git 서브모듈로 원본 그대로 사용 |
+| 에이전트 | Claude Code (`claude --bare -p`), 입력한 API 키로만 인증 |
+| 필요한 것 | Linux, NVIDIA RTX GPU, Blender 4.5 LTS, bubblewrap, Isaac Sim 5.1 / Isaac Lab 2.3 (docker 이미지 또는 로컬 설치) |
+| 네트워크 | 설치 때, 그리고 실행 중 에이전트가 Anthropic API를 쓸 때 필요 |
+
+기억할 것:
+
+1. **한 작업 = 한 촬영 상태.** 물건 배치가 바뀌었으면 새로 찍고 새 작업을 만드세요.
+2. 에이전트는 **질문하지 않고** 스스로 판단합니다. 판단은 `decisions.md`, 막힌 이유는 `BLOCKED.md`에 남습니다.
+3. **비용**이 듭니다. 설정의 비용 상한(기본 30달러/실행)을 확인하세요.
+
+---
+
+## 2. 설치
+
+### 2.1 요구 사항
+
+- Linux x86_64 (Ubuntu 22.04 / 24.04 권장), NVIDIA RTX GPU와 드라이버 (Isaac Sim 5.1 요구 사항을 따름)
+- `git`, `bubblewrap` (`sudo apt-get install -y git bubblewrap`)
+- Isaac Sim 실행: Docker + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), 또는 로컬 Isaac Lab 2.3
+- 디스크: 기본 약 5 GB (+ Isaac 이미지 약 20 GB, 정밀 모드 환경 수십 GB)
+
+### 2.2 설치 명령
+
+```bash
+git clone --recursive https://github.com/Seungtae451/Real_to_sim.git
+cd Real_to_sim
+bash scripts/setup.sh            # 기본: GUI + 호스트 환경 + Claude Code + Blender 4.5
+bash scripts/setup.sh --isaac    # Isaac Sim 5.1 / Lab 2.3 docker 이미지 (nvcr.io/nvidia/isaac-lab:2.3.0)
+bash scripts/setup.sh --full     # 정밀 모드 환경까지 (conda 필요, 약 30분)
+```
+
+옵션: `--no-blender`, `--no-claude`. 환경 변수: `PYPI_MIRROR=...`(사내 PyPI 미러), `SSL_CERT_FILE=...`(사내 인증서), `PYTHON=/usr/bin/python3.12`, `ISAAC_IMAGE=...`.
+
+`setup.sh`는 여러 번 실행해도 됩니다. 마지막에 자체 테스트가 돌고 `selftest passed`가 나오면 GUI는 정상입니다.
+
+### 2.3 Isaac Sim을 이미 설치한 경우
+
+docker 대신 GUI 오른쪽 **설정**에서 **Isaac 실행 방식 = local (설치된 Isaac Lab)**, **Isaac Lab 경로**(`isaaclab.sh`가 있는 폴더)를 넣고 **설정 저장**.
+결과를 Isaac Sim 창으로 바로 열려면 **결과 보기용 Isaac Sim**에 Isaac Sim 설치 폴더의 `python.sh` 경로를 넣습니다.
+
+### 2.4 정밀 모드 (선택)
+
+`--full`은 원본 저장소의 `real2sim/setup/setup_env.sh`를 실행합니다 (CUDA 12.8 툴킷, torch 2.7, SAM 3D, MoGe 등을 `real2worlds2real/real2sim/envs/recon`에 설치).
+SAM 3D 가중치는 Hugging Face에서 접근 승인을 받고 `hf auth login`을 먼저 해야 합니다. 기본 GPU 아키텍처는 sm_120(RTX 50 시리즈)이고,
+RTX 4090이면 `TORCH_CUDA_ARCH_LIST=8.9 bash scripts/setup.sh --full`로 실행하세요.
+
+---
+
+## 3. 실행
+
+```bash
+bash scripts/run_gui.sh                 # http://127.0.0.1:7880/ 이 브라우저에서 열립니다
+bash scripts/run_gui.sh --port 7881     # 다른 포트
+bash scripts/run_gui.sh --no-browser    # 브라우저를 자동으로 열지 않음
+```
+
+### 3.1 원격 서버에서 실행하고 내 PC에서 보기
+
+```bash
+# 내 PC에서
+ssh -N -L 7880:127.0.0.1:7880 <사용자>@<서버>
+# 브라우저로 http://localhost:7880/
+```
+
+영상을 화면에 끌어 놓으면 서버로 올라갑니다. 서버에 이미 있는 파일은 경로를 입력해도 됩니다.
+GUI를 닫아도 `runs/`의 작업 기록과 결과는 남지만, 실행 중이던 에이전트는 GUI와 함께 멈춥니다 (원격이면 `tmux` 안에서 실행 권장).
+
+---
+
+## 4. 촬영 요령
+
+Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-capture`)의 기준을 따릅니다.
+
+- **천천히 한 바퀴** 돌며 찍습니다. 같은 물체가 여러 각도에서 보이도록, 흔들림 없이. 30초~2분이면 충분합니다.
+- 촬영하는 동안 **물체를 움직이지 마세요.** 물체를 움직이는 장면(문 열기 등)은 따로 찍어 함께 넣고 **추가 지시**에 설명합니다.
+- **크기 기준**을 넣으면 실제 크기(미터) 근거가 생깁니다: 체커보드/캘리브레이션 보드, 또는 로봇이 화면에 보이게. 없으면 깊이 모델의 추정 크기로 표시됩니다.
+- 조명은 밝고 고르게. 반짝이는 표면이 하얗게 날아가지 않도록 합니다 (HDR 영상도 됩니다).
+- 사진만 있어도 되지만, 여러 각도의 영상이 결과가 가장 좋습니다.
+
+---
+
+## 5. 화면 구성
+
+| 위치 | 내용 |
+|---|---|
+| 위쪽 | **Claude API 키** 입력, **기억**, **적용**, **확인**(키가 맞는지 Anthropic API에 물어봄), 키 상태, 모델 선택, 알림 |
+| 왼쪽 | **작업** 목록 (상태: 대기 / 실행 중 / 완료 / 실패 / 중지됨, 결과가 일부·막힘이면 그렇게 표시), **+ 새 작업** |
+| 가운데 | 새 작업 입력 화면, 또는 선택한 작업의 입력 영상 · 미리보기 · 에이전트 진행 기록 · 추가 지시 |
+| 오른쪽 | **환경 점검** (초록 = 준비됨, 빨강 = 필요, 노랑 = 정밀 모드/선택), **결과**, **설정** |
+
+환경 점검 항목: Claude Code, API 키, Real2Worlds2Real 코드, 호스트 Python 환경, Blender 4.5, bubblewrap, NVIDIA GPU, Isaac Sim 5.1,
+정밀 재구성 환경, 결과 보기용 Isaac Sim. 빨간 항목 밑에 해결 명령이 나옵니다. 설치 후 **다시 확인**을 누르세요.
+
+---
+
+## 6. 작업 만들기
+
+1. **1. 환경 영상**: 영상(또는 사진)을 끌어 놓거나 눌러서 고릅니다. 서버 경로를 입력하고 **추가**해도 됩니다. **보기**로 미리 봅니다
+   (iPhone HEVC 등 브라우저가 못 트는 코덱은 화면이 비어 보여도 작업에는 문제없습니다).
+2. **2. 만들 시뮬레이션**
+   - **로봇이 할 일 / 원하는 결과**: 한국어로 자유롭게. 어떤 물체가 중요한지, 무엇을 빼도 되는지, 열리는 부분(서랍, 문)이 있는지 적으면 좋습니다.
+   - **작업 이름**: 폴더 이름에 쓰입니다.
+   - **로봇**: Dexmate Vega 1P + Sharpa 손(저장소 기본), Franka Panda, UR10e, Unitree G1, 로봇 없음. 로봇 배치는 정밀 모드에서만 근거가 생깁니다.
+   - **결과 범위**: 장면 전체 / 물체 하나.
+   - **재구성 방식**: 자동 / 빠른 / 정밀 (README의 "동작 방식" 참고).
+   - **실제 크기(미터) 근거 필수**: 켜면 영상 속 크기 기준이 없을 때 "크기 미확인"으로 끝납니다 (추정 크기로 통과시키지 않음).
+   - **추가 지시**: 예) "의자는 빼고, 서랍은 열리게 관절로".
+3. **시뮬레이션 만들기 시작**. 올린 영상은 작업 폴더로 옮겨지고, 경로로 넣은 원본은 그대로 두고 복사합니다.
+
+---
+
+## 7. 진행 보기, 추가 지시, 중지
+
+- 진행 기록에는 에이전트의 말(회색 상자), 실행한 명령(파란 이름, 누르면 결과가 펼쳐짐), 시스템 알림이 시간 순서로 나옵니다.
+- 화면 아래에 상태, 모델, 턴 수, 누적 비용, 토큰이 나옵니다.
+- **이어서 실행**: 끝난 작업에 추가 지시를 보내면 **같은 대화**를 이어서 결과를 고칩니다 (Ctrl+Enter).
+- **다시 시작**: 같은 입력으로 새 대화를 처음부터 시작합니다 (이전 결과 파일은 덮어쓸 수 있음).
+- **중지**: 에이전트와 그 아래 프로세스를 멈춥니다 (SIGINT → SIGTERM → SIGKILL). 중지 후에도 **이어서 실행**할 수 있습니다.
+- **작업 삭제**는 두 번 눌러야 하고, `runs/<작업>` 폴더 전체를 지웁니다.
+
+---
+
+## 8. 결과 열기 (Isaac Sim)
+
+에이전트가 끝나면 오른쪽 **결과**에 나옵니다.
+
+| 파일 | 내용 |
+|---|---|
+| `output/scene.usdz` (또는 `scene.usd`, `scene/`) | 검수를 통과한 장면. Isaac Sim 5.1에서 엽니다 |
+| `output/previews/*.png` | 장면 미리보기 (가운데 위쪽에 입력 영상과 나란히 표시) |
+| `output/summary.md` | 한국어 요약: 만든 물체, 물리 설정, 크기 근거, 추정한 부분, 여는 방법, 한계 |
+| `output/decisions.md` | 에이전트가 영상에서 본 것과 판단 기록 |
+| `output/delivery.json` | Real2Worlds2Real의 납품 기록 (파일 해시, 검수 기록) |
+| `output/BLOCKED.md` | 막혔을 때: 빠진 것, 오류, 해결 명령 |
+
+여는 방법:
+- **Isaac Sim에서 열기** 버튼: 설정의 **결과 보기용 Isaac Sim**(`.../isaac-sim/python.sh`)으로 `real2sim_gui/tools/open_in_isaac.py`를 실행해 창을 엽니다.
+- 직접: Isaac Sim 5.1 → File > Open → `scene.usdz`. 뷰포트 카메라를 `/World/Camera`로 바꾸면 촬영 시점과 같은 화면입니다. **Play**를 누르면 물리가 돌아갑니다.
+- 명령줄: `<isaac-sim>/python.sh real2sim_gui/tools/open_in_isaac.py --usd runs/<작업>/output/scene.usdz [--play]`
+
+아직 `output/`에 복사되지 않은 중간 USD도 결과 칸에 "진행 중 결과"로 보입니다.
+
+---
+
+## 9. API 키와 비용
+
+- 키는 GUI 서버의 메모리에만 있고, 에이전트에는 환경 변수 `ANTHROPIC_API_KEY`로만 전달됩니다. 모든 로그에서 `[API_KEY]`로 가려집니다.
+- **기억**을 켜면 `~/.config/real2sim_gui/anthropic_key`(권한 600)에 저장되고 다음 실행 때 자동으로 읽습니다. 끄고 **적용**하면 파일을 지웁니다.
+- 셸에 `ANTHROPIC_API_KEY`가 이미 있으면 그 키를 씁니다.
+- 에이전트는 `claude --bare`로 실행되어 이 PC의 Claude 로그인, 개인 설정·훅·플러그인·MCP 서버를 쓰지 않고 **입력한 키로만** 인증합니다.
+- **비용 상한 (USD)**: 에이전트를 한 번 실행할 때의 최대 API 비용 (`--max-budget-usd`). 0이면 제한 없음. 장면 하나는 모델과 장면 복잡도에 따라 수 달러~수십 달러가 들 수 있습니다.
+- 모델: Claude Opus 5.5(권장), Fable 5.2, Sonnet 5.5(저렴), Haiku 5.5(가장 저렴, 품질 낮음).
+
+---
+
+## 10. 파일과 폴더
+
+```
+runs/<날짜-시간-이름>/
+├── run.json        요청, 상태, 세션 ID, 비용
+├── input/          넣은 영상/사진
+├── prompt.md       에이전트에게 준 지시 (추가 지시 포함)
+├── stream.jsonl    에이전트 원본 출력 (키 가림)
+├── events.jsonl    화면에 보이는 진행 기록
+├── harness/        real2sim-harness 작업 폴더 (Blender 모델, 시뮬레이션 기록, 검수 증거)
+├── work/           프레임, 임시 스크립트, Isaac 실행 설정, isaac_viewer.log
+└── output/         결과 (8장)
+settings.json       GUI 설정 (git 제외)
+```
+
+에이전트가 실행되는 위치는 `real2worlds2real/`(원본 저장소)이고, 쓸 수 있는 곳은 그 저장소와 작업 폴더입니다.
+생성된 Blender 코드는 원본 저장소의 규칙대로 bubblewrap 격리 안에서 실행됩니다.
+
+---
+
+## 11. 문제 해결
+
+| 증상 | 해결 |
+|---|---|
+| `Authentication error`, "API 키 인증 실패" | 키를 다시 넣고 **확인**. 콘솔에서 키가 살아 있는지, 결제 수단이 있는지 확인 |
+| 에이전트가 바로 `BLOCKED.md`를 쓰고 멈춤 | 오른쪽 환경 점검의 빨간 항목을 해결하고 **다시 시작** |
+| Blender 다운로드 실패 | `download.blender.org` 접속 확인 후 `bash scripts/setup.sh`, 또는 Blender 4.5를 직접 설치하고 설정에 경로 입력 |
+| bubblewrap 점검 실패 (설치는 됨) | Ubuntu 24.04는 비특권 사용자 네임스페이스가 막혀 있을 수 있습니다: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
+| Isaac docker 이미지 없음 | `bash scripts/setup.sh --isaac`. nvcr.io 로그인이 필요하면 `docker login nvcr.io` |
+| docker가 만든 파일이 root 소유 | 원본 문서의 안내대로 컨테이너 사용자 설정을 맞추거나 `sudo chown -R $USER runs real2worlds2real` |
+| `Claude Code(claude 명령)가 없습니다` | `bash scripts/setup.sh`, 또는 `curl -fsSL https://claude.ai/install.sh \| bash` 후 설정의 경로 확인 |
+| 회사망에서 패키지 설치 실패 | `PYPI_MIRROR=https://<미러>/.../simple bash scripts/setup.sh`, 인증서는 `SSL_CERT_FILE=...` |
+| 비용 상한에 걸려 멈춤 | 설정에서 상한을 올리고 **이어서 실행** |
+| 영상 미리보기가 검은 화면 | 브라우저가 코덱(HEVC 등)을 못 트는 경우. 작업에는 문제 없음 |
+| GUI를 껐더니 작업이 "중지됨" | 에이전트는 GUI 프로세스의 자식입니다. 원격에서는 `tmux`에서 `run_gui.sh` 실행. **이어서 실행**으로 계속 가능 |
+
+에이전트가 이상하게 동작하면 `runs/<작업>/stream.jsonl`과 `output/decisions.md`를 함께 보내 주세요.
+
+---
+
+## 12. 자주 묻는 질문
+
+**왜 직접 재구성하지 않고 Real2Worlds2Real을 쓰나요?**
+영상 → 장면 재구성, 물체 모델링, 물리 검사, Isaac Sim USD 납품까지 이미 검증된 공개 코드가 있어서입니다. GPT-6 Astra 에이전트용으로 만들어졌지만
+저장소 문서가 Claude 같은 코딩 에이전트의 직접 실행을 지원합니다 (`real2sim/docs/MODEL_CONNECTION.md`: "The preferred interactive entry uses your existing Codex/Claude conversation").
+
+**OpenAI 키도 필요한가요?**
+아니요. Claude 에이전트가 직접 작업하는 경로(`real2sim-harness task ...`)만 쓰고, OpenAI 모델을 부르는 `generate` 명령은 쓰지 않습니다.
+
+**결과를 Isaac Lab 학습에 쓸 수 있나요?**
+USD 장면이므로 Isaac Lab 환경에 불러올 수 있습니다. 정책 학습까지 이어지는 Real2Worlds2Real의 2부(policy station)는 이 GUI 범위 밖이며, 필요하면 추가 지시로 요청하거나 원본 문서를 따르세요.
+
+**원본 코드를 업데이트하려면?**
+`git -C real2worlds2real fetch --depth 1 origin main && git -C real2worlds2real checkout FETCH_HEAD` 후 `bash scripts/setup.sh`. 프롬프트가 참조하는 문서 경로가 바뀌었는지 확인하세요.

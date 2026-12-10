@@ -1,0 +1,5 @@
+[submodule "real2worlds2real"]
+	path = real2worlds2real
+	url = https://github.com/real2worlds2real/real2worlds2real.git
+	shallow = true
+	ignore = dirty
