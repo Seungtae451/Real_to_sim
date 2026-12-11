@@ -55,6 +55,12 @@
 - Isaac Sim 실행: Docker + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), 또는 로컬 Isaac Lab 2.3
 - 디스크: 기본 약 5 GB (+ Isaac 이미지 약 20 GB, 정밀 모드 환경 수십 GB)
 
+**Ubuntu 22.04에서**: 그대로 설치됩니다. 깨끗한 22.04.5에서 `bash scripts/setup.sh`와 selftest가 통과하는 것을 확인했습니다. 다른 점은 아래뿐입니다.
+
+- Python 3.12가 기본으로 없으므로 `setup.sh`가 uv로 자동으로 받습니다 (약 30 MB). 인터넷이 막혀 있으면 `sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt-get install -y python3.12` 또는 `PYTHON=/usr/bin/python3.11 bash scripts/setup.sh`.
+- apt의 bubblewrap 0.6.1로 충분합니다. 24.04에서 필요한 apparmor 설정(12장)은 22.04에서는 필요 없습니다.
+- Isaac Sim 5.1은 NVIDIA 드라이버 580 이상을 권장합니다 (`nvidia-smi`로 확인). 오래된 드라이버면 `sudo ubuntu-drivers install` 등으로 올리세요.
+
 ### 2.2 설치 명령
 
 ```bash
