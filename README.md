@@ -87,7 +87,7 @@ bash scripts/run_gui.sh          # 브라우저에서 http://127.0.0.1:7880/ 이
 - **원격 서버**라면 내 PC에서 `ssh -N -L 7880:127.0.0.1:7880 <사용자>@<서버>` 후 `http://localhost:7880/`을 엽니다. 영상은 브라우저에 끌어 놓으면 서버로 올라갑니다.
 - **회사망**이라면 `PYPI_MIRROR=https://<미러>/.../simple`, `SSL_CERT_FILE=/path/ca.pem`을 앞에 붙여 `setup.sh`를 실행합니다.
 - **Isaac Lab 2.3을 이미 설치한 PC**는 docker 대신 GUI 설정에서 **Isaac 실행 방식 = local**과 **Isaac Lab 경로**를 넣습니다.
-- **정밀 모드**가 필요하면 `bash scripts/setup.sh --full` (CUDA 12.8 툴킷 또는 conda 필요, 약 30분, SAM 3D 가중치는 Hugging Face 승인 필요).
+- **정밀 모드**가 필요하면 `bash scripts/setup.sh --full` (필요한 빌드 파일은 저장소에 포함, conda 불필요, 약 10~30분, SAM 3D 가중치는 Hugging Face 승인 필요).
 
 화면이 뜨면:
 

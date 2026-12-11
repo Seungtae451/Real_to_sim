@@ -31,6 +31,12 @@ Image_Augmentation_GUI, Supermimic_GUI).
   runs keep user settings, because the login can live there (apiKeyHelper or env in ~/.claude/settings.json).
   Both use `--strict-mcp-config` and drop `ANTHROPIC_API_KEY` from the env so it cannot win over the login.
   Subscription check = one `claude -p` call on Haiku with no tools.
+- 정밀 모드 install (`setup.sh --full` → `scripts/setup_recon.sh`): upstream setup_env.sh's steps and pins, local first.
+  `wheels/recon/` holds what company networks fail on: sdist-only packages (fvcore, iopath, antlr4) and git-pinned ones
+  (pipeline, utils3d, utils3d-moge) as py3 wheels; kaolin (NVIDIA's cp311 build); pytorch3d and nvdiffrast built with
+  CUDA 12.8 for sm_86/89/120(+PTX) against torch 2.7.0. The lock's `@ git+` lines are rewritten to `==` pins and resolved
+  with `--find-links wheels/recon`; `UV_INDEX_STRATEGY=unsafe-best-match` for split mirrors. Other GPUs (compute_cap) or
+  `R2S_BUILD_CUDA=1` fall back to source builds with an installed CUDA 12.8 toolkit (or conda when allowed).
 - Prompt (`prompt_template.md`): read AGENTS.md → use-real2sim; inspect frames first; route metric (twin-capture,
   needs envs/recon) or quick (`task init --scene --scene-runner`); never ask, record decisions; never fake acceptance;
   no sudo; on missing prerequisites write BLOCKED.md (Korean) and stop; fixed deliverables in output/ (scene.usdz,
