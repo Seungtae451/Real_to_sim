@@ -214,13 +214,21 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/delete":
                 mgr.delete(req["id"])
                 return self.reply({"runs": mgr.list()})
+            if path == "/api/isaac/find":
+                return self.reply({"found": agent.find_isaac_pythons(s), "current": agent.isaac_python(s)})
             if path == "/api/open_isaac":
-                r = mgr.get(req["id"])
-                usd = agent.safe_child(r.dir, req["rel"])
+                if req.get("id"):
+                    r = mgr.get(req["id"])
+                    usd = agent.safe_child(r.dir, req["rel"])
+                    logpath = r.dir / "work/isaac_viewer.log"
+                else:   # just start Isaac Sim (settings button)
+                    usd, logpath = None, agent.RUNS / "isaac_viewer.log"
                 cmd = agent.isaac_open_command(s, usd)
                 if not cmd:
-                    raise ValueError("설정에서 '결과 보기용 Isaac Sim' 경로(python.sh)를 먼저 넣어 주세요.")
-                log = open(r.dir / "work/isaac_viewer.log", "a")
+                    raise ValueError("이 PC에서 Isaac Sim을 찾지 못했습니다. 설정의 '결과 보기용 Isaac Sim'에 "
+                                     "python.sh 경로를 넣어 주세요.")
+                logpath.parent.mkdir(parents=True, exist_ok=True)
+                log = open(logpath, "a")
                 env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
                 APP["viewers"].append(subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                                        start_new_session=True))

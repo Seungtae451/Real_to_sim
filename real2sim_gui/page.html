@@ -176,7 +176,9 @@ video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-ra
    <div class="sf"><span>Isaac 실행 방식</span><select id="s_runtime"><option value="docker">docker (권장)</option><option value="apptainer">apptainer</option><option value="local">local (설치된 Isaac Lab)</option></select></div>
    <div class="sf"><span>Isaac 이미지</span><input id="s_image" spellcheck="false"></div>
    <div class="sf"><span>Isaac Lab 경로</span><input id="s_labroot" placeholder="local일 때: /path/to/IsaacLab" spellcheck="false"></div>
-   <div class="sf"><span>결과 보기용 Isaac Sim</span><input id="s_ipy" placeholder="/path/to/isaac-sim/python.sh" spellcheck="false"></div>
+   <div class="sf"><span>결과 보기용 Isaac Sim</span><input id="s_ipy" placeholder="비우면 자동으로 찾음 (python.sh 또는 isaacsim이 깔린 python)" spellcheck="false" list="ipylist"><datalist id="ipylist"></datalist></div>
+   <div class="row"><button id="findisaac" title="이 PC에서 Isaac Sim 설치 위치를 찾습니다">Isaac Sim 찾기</button><button id="launchisaac" title="찾은 Isaac Sim을 빈 화면으로 켭니다">Isaac Sim 켜기</button></div>
+   <div class="note" id="isaacfound"></div>
    <div class="sf"><span>비용 상한 (USD)</span><input id="s_budget" type="number" min="0" step="1" placeholder="0 = 제한 없음" title="에이전트를 한 번 실행할 때 쓸 수 있는 최대 API 비용"></div>
    <div class="row"><button id="savesettings">설정 저장</button><span class="note" id="rootnote"></span></div>
   </div>
@@ -337,6 +339,12 @@ $('#verifybtn').onclick=async()=>{toast('인증 확인 중…');try{const j=awai
  toast(j.message,j.ok?'good':'err');if(j.ok&&j.models.length&&$('#model').value.startsWith('claude-')&&!j.models.includes($('#model').value))toast(j.message+' · 단, 선택한 모델이 목록에 없습니다.','err');}catch(e){toast(e.message,'err');}};
 function settingsBody(){return{model:$('#model').value,blender:$('#s_blender').value,isaac_runtime:$('#s_runtime').value,isaac_image:$('#s_image').value,
  isaaclab_root:$('#s_labroot').value,isaac_python:$('#s_ipy').value,max_budget_usd:+$('#s_budget').value||0};}
+$('#findisaac').onclick=async()=>{toast('Isaac Sim을 찾는 중…');try{const j=await api('/api/isaac/find',{});
+ $('#ipylist').innerHTML=j.found.map(([p,l])=>`<option value="${esc(p)}">${esc(l)}</option>`).join('');
+ $('#isaacfound').innerHTML=j.found.length?j.found.map(([p,l])=>`<div><a href="#" data-ipy="${esc(p)}">${esc(l)}</a></div>`).join('')+'<div>누르면 그 경로를 씁니다. 비워 두면 맨 위 것을 씁니다.</div>':'찾지 못했습니다. Isaac Sim 5.1 설치 폴더의 python.sh 경로를 직접 넣어 주세요.';
+ document.querySelectorAll('[data-ipy]').forEach(a=>a.onclick=e=>{e.preventDefault();$('#s_ipy').value=a.dataset.ipy;$('#savesettings').click();});
+ toast(j.found.length?`Isaac Sim ${j.found.length}개를 찾았습니다.`:'Isaac Sim을 찾지 못했습니다.',j.found.length?'good':'err');}catch(e){toast(e.message,'err');}};
+$('#launchisaac').onclick=async()=>{try{const x=await api('/api/open_isaac',{});toast('Isaac Sim을 켜는 중 (처음엔 1~2분 걸립니다): '+x.command,'good');}catch(e){toast(e.message,'err');}};
 $('#savesettings').onclick=async()=>{try{S=await api('/api/settings',{settings:settingsBody()});render();toast('설정을 저장했습니다.','good');}catch(e){toast(e.message,'err');}};
 $('#model').onchange=$('#savesettings').onclick;
 $('#chkbtn').onclick=async()=>{try{S=await api('/api/checks',{});renderChecks();}catch(e){toast(e.message,'err');}};

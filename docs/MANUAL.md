@@ -72,7 +72,10 @@ bash scripts/setup.sh --full     # 정밀 모드 환경까지 (약 10~30분, 2.5
 ### 2.3 Isaac Sim을 이미 설치한 경우
 
 docker 대신 GUI 오른쪽 **설정**에서 **Isaac 실행 방식 = local (설치된 Isaac Lab)**, **Isaac Lab 경로**(`isaaclab.sh`가 있는 폴더)를 넣고 **설정 저장**.
-결과를 Isaac Sim 창으로 바로 열려면 **결과 보기용 Isaac Sim**에 Isaac Sim 설치 폴더의 `python.sh` 경로를 넣습니다.
+결과를 Isaac Sim 창으로 바로 열 때 쓸 Isaac Sim은 GUI가 **자동으로 찾습니다**. 설정의 **Isaac Sim 찾기**를 누르면 찾은 목록이 나오고, 하나를 누르면 그것으로 고정됩니다.
+찾는 곳: `~/isaacsim`, `~/isaac-sim*`, Omniverse 런처(`~/.local/share/ov/pkg/isaac-sim-*`), `/isaac-sim`, `/opt/isaac*sim*`, Isaac Lab의 `_isaac_sim`,
+`ISAACSIM_PATH` 환경 변수, 그리고 `isaacsim`을 pip로 설치한 conda·venv 환경(`~/miniconda3/envs/*`, `~/.venv` 등). 못 찾으면 `python.sh` 경로를 직접 넣습니다.
+**Isaac Sim 켜기**는 빈 화면으로 Isaac Sim을 켜서 제대로 뜨는지 확인할 때 씁니다 (처음에는 1~2분 걸립니다).
 
 ### 2.4 업데이트
 
@@ -203,7 +206,7 @@ Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-cap
 | `output/BLOCKED.md` | 막혔을 때: 빠진 것, 오류, 해결 명령 |
 
 여는 방법:
-- **Isaac Sim에서 열기** 버튼: 설정의 **결과 보기용 Isaac Sim**(`.../isaac-sim/python.sh`)으로 `real2sim_gui/tools/open_in_isaac.py`를 실행해 창을 엽니다.
+- **Isaac Sim에서 열기** 버튼: 설정의 **결과 보기용 Isaac Sim**(비어 있으면 자동으로 찾은 것, 2.3절)으로 `real2sim_gui/tools/open_in_isaac.py`를 실행해 창을 엽니다. 기록은 `runs/<작업>/work/isaac_viewer.log`.
 - 직접: Isaac Sim 5.1 → File > Open → `scene.usdz`. 뷰포트 카메라를 `/World/Camera`로 바꾸면 촬영 시점과 같은 화면입니다. **Play**를 누르면 물리가 돌아갑니다.
 - 명령줄: `<isaac-sim>/python.sh real2sim_gui/tools/open_in_isaac.py --usd runs/<작업>/output/scene.usdz [--play]`
 
