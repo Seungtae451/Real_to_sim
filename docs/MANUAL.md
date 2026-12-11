@@ -62,7 +62,7 @@ git clone --recursive https://github.com/Seungtae451/Real_to_sim.git
 cd Real_to_sim
 bash scripts/setup.sh            # 기본: GUI + 호스트 환경 + Claude Code + Blender 4.5
 bash scripts/setup.sh --isaac    # Isaac Sim 5.1 / Lab 2.3 docker 이미지 (nvcr.io/nvidia/isaac-lab:2.3.0)
-bash scripts/setup.sh --full     # 정밀 모드 환경까지 (conda 필요, 약 30분)
+bash scripts/setup.sh --full     # 정밀 모드 환경까지 (CUDA 12.8 툴킷 필요, 약 30분)
 ```
 
 옵션: `--no-blender`, `--no-claude`. 환경 변수: `PYPI_MIRROR=...`(사내 PyPI 미러), `SSL_CERT_FILE=...`(사내 인증서), `PYTHON=/usr/bin/python3.12`, `ISAAC_IMAGE=...`.
@@ -89,6 +89,19 @@ GUI가 켜져 있었다면 끄고(Ctrl+C) `bash scripts/run_gui.sh`로 다시 �
 `--full`은 원본 저장소의 `real2sim/setup/setup_env.sh`를 실행합니다 (CUDA 12.8 툴킷, torch 2.7, SAM 3D, MoGe 등을 `real2worlds2real/real2sim/envs/recon`에 설치).
 SAM 3D 가중치는 Hugging Face에서 접근 승인을 받고 `hf auth login`을 먼저 해야 합니다. 기본 GPU 아키텍처는 sm_120(RTX 50 시리즈)이고,
 RTX 4090이면 `TORCH_CUDA_ARCH_LIST=8.9 bash scripts/setup.sh --full`로 실행하세요.
+
+**conda 없이 설치하기** (회사에서 conda를 못 쓰는 경우): 원본은 conda를 CUDA 12.8 툴킷(nvcc)을 받는 데만 씁니다.
+`setup.sh --full`은 PC에 설치된 CUDA 12.8 이상(12.x) 툴킷을 먼저 찾아(`$CUDA_HOME`, `/usr/local/cuda-12.8`, `/usr/local/cuda`) 그것을 쓰고, 그러면 conda가 필요 없습니다.
+툴킷이 없으면 NVIDIA apt 저장소로 설치합니다 (22.04는 `ubuntu2204`, 24.04는 `ubuntu2404`):
+
+```bash
+wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb
+sudo apt-get update && sudo apt-get install -y cuda-toolkit-12-8
+bash scripts/setup.sh --full
+```
+
+conda가 깔려 있어도 쓰지 않으려면 `R2S_NO_CONDA=1 bash scripts/setup.sh --full`.
 
 ---
 

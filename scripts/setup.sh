@@ -4,7 +4,7 @@
 #   git clone --recursive https://github.com/Seungtae451/Real_to_sim.git && cd Real_to_sim
 #   bash scripts/setup.sh            # GUI + Real2Worlds2Real host environment + Claude Code + Blender 4.5
 #   bash scripts/setup.sh --isaac    # ... and pull the Isaac Sim 5.1 / Isaac Lab 2.3 docker image (~20 GB)
-#   bash scripts/setup.sh --full     # ... and the GPU metric-reconstruction environment (envs/recon, ~30 min, conda)
+#   bash scripts/setup.sh --full     # ... and the GPU metric-reconstruction environment (envs/recon, ~30 min, CUDA 12.8 toolkit or conda)
 #
 # Options (combine freely): --no-blender  --no-claude  --isaac  --full
 # Environment:  PYPI_MIRROR=https://<mirror>/.../simple   SSL_CERT_FILE=/path/ca.pem   PYTHON=/usr/bin/python3.12
@@ -157,7 +157,36 @@ fi
 
 if [ "$DO_FULL" = 1 ]; then
   say "Metric reconstruction environment (upstream setup/setup_env.sh: CUDA 12.8 toolkit, torch 2.7, SAM 3D ...)"
-  command -v conda >/dev/null || die "--full needs conda (Miniforge): https://github.com/conda-forge/miniforge"
+  # Upstream uses conda only for the CUDA 12.8 toolkit (nvcc, to compile pytorch3d / nvdiffrast) in envs/cuda128 and
+  # skips that step when envs/cuda128/bin/nvcc exists. Without conda (or where conda's TLS fails behind a company
+  # proxy), link an installed CUDA 12.8+ toolkit there instead.
+  CUDA_LINK="$R2W/real2sim/envs/cuda128"
+  if [ ! -x "$CUDA_LINK/bin/nvcc" ]; then
+    found=""
+    for c in "${CUDA_HOME:-}" /usr/local/cuda-12.9 /usr/local/cuda-12.8 /usr/local/cuda; do
+      [ -n "$c" ] && [ -x "$c/bin/nvcc" ] || continue
+      v="$("$c/bin/nvcc" --version | sed -n 's/.*release \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')"
+      set -- $v
+      if [ "${1:-0}" = 12 ] && [ "${2:-0}" -ge 8 ]; then found="$(cd "$c" && pwd -P)"; break; fi
+      echo "CUDA toolkit $c is ${1:-?}.${2:-?}, need 12.8 or newer 12.x"
+    done
+    if [ -z "$found" ] && command -v conda >/dev/null && [ "${R2S_NO_CONDA:-0}" != 1 ]; then
+      echo "No CUDA 12.8 toolkit found; upstream setup installs one with conda."
+    elif [ -z "$found" ]; then
+      . /etc/os-release 2>/dev/null || true
+      UB="ubuntu$(echo "${VERSION_ID:-24.04}" | tr -d .)"
+      die "--full needs the CUDA 12.8 toolkit (nvcc). Without conda, install it with apt (no conda, no Python TLS):
+  wget https://developer.download.nvidia.com/compute/cuda/repos/$UB/x86_64/cuda-keyring_1.1-1_all.deb
+  sudo dpkg -i cuda-keyring_1.1-1_all.deb
+  sudo apt-get update && sudo apt-get install -y cuda-toolkit-12-8
+then run this again (it finds /usr/local/cuda-12.8)."
+    else
+      mkdir -p "$(dirname "$CUDA_LINK")"
+      rm -rf "$CUDA_LINK"
+      ln -s "$found" "$CUDA_LINK"
+      echo "Using CUDA toolkit $found (linked as envs/cuda128, conda not needed)"
+    fi
+  fi
   echo "SAM 3D weights are gated on Hugging Face: request access and run 'hf auth login' first (or SAM3D_CHECKPOINTS=0)."
   (cd "$R2W/real2sim" && bash setup/setup_env.sh) || warn "Metric environment setup failed. The quick route still works."
 fi
