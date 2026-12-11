@@ -124,7 +124,7 @@ docker image inspect --format '{{.Id}}' nvcr.io/nvidia/isaac-lab:2.3.0 && echo "
 
 **Success:** `isaac image OK`.
 
-Do **not** run `bash scripts/setup.sh --full` (metric-route environment: conda, ~30 min, gated Hugging Face weights)
+Do **not** run `bash scripts/setup.sh --full` (metric-route environment: CUDA 12.8 toolkit or conda, ~30 min, gated Hugging Face weights)
 unless the person asked for 정밀 모드 / metric reconstruction.
 
 ## Step 5 — Start the GUI
