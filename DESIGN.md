@@ -25,6 +25,11 @@ Image_Augmentation_GUI, Supermimic_GUI).
   cwd = submodule, env = upstream `env.sh` equivalent + `.venv/bin` + Blender + `REAL2SIM_ISAAC_*`.
   `--bare`: auth strictly by ANTHROPIC_API_KEY; none of the person's hooks/plugins/MCP/CLAUDE.md leak in. Its toolset
   is Bash/Read/Edit, which is all the CLI-driven pipeline needs.
+- Auth mode follows the key field: `sk-ant-api...` → API key + `--bare`; `sk-ant-oat...` (`claude setup-token`) →
+  `CLAUDE_CODE_OAUTH_TOKEN`; empty → the machine's `claude auth login` (checked with `claude auth status --json`).
+  `--bare` never reads OAuth, so subscription runs use `--setting-sources project,local --strict-mcp-config` instead
+  (no user-level hooks/plugins/MCP) and drop `ANTHROPIC_API_KEY` from the env so it cannot win over the login.
+  Subscription check = one `claude -p` call on Haiku with no tools.
 - Prompt (`prompt_template.md`): read AGENTS.md → use-real2sim; inspect frames first; route metric (twin-capture,
   needs envs/recon) or quick (`task init --scene --scene-runner`); never ask, record decisions; never fake acceptance;
   no sudo; on missing prerequisites write BLOCKED.md (Korean) and stop; fixed deliverables in output/ (scene.usdz,
@@ -32,7 +37,7 @@ Image_Augmentation_GUI, Supermimic_GUI).
 - Scene runner config: upstream `examples/scene-physx51-runner.json` with the real launcher path, per run.
 - Follow-ups resume the same Claude session; stop = SIGINT → SIGTERM → SIGKILL on the process group.
 - API key: memory only, optional `~/.config/real2sim_gui/anthropic_key` (0600); redacted from every log line;
-  `ANTHROPIC_API_KEY` in the shell wins. Key check = GET api.anthropic.com/v1/models.
+  `ANTHROPIC_API_KEY` in the shell wins. API key check = GET api.anthropic.com/v1/models.
 
 ## Packaging
 - `scripts/setup.sh`: submodule → uv (vendored wheel, as in Image_Augmentation_GUI) → Python 3.12 `.venv` → upstream

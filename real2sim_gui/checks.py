@@ -29,8 +29,14 @@ def run_checks(settings):
                         "bash scripts/setup.sh"))
     else:
         out.append(item("claude", "Claude Code (claude)", False, "없음", "bash scripts/setup.sh  (Claude Code 설치 포함)"))
-    out.append(item("key", "Claude API 키", bool(agent.Key.value), agent.Key.masked() or "입력 필요",
-                    "위쪽 입력칸에 sk-ant-... 키를 넣으세요"))
+    a = agent.auth_state(settings)
+    if a["mode"] == "login":
+        detail = f"키 없음 · 이 PC의 claude 로그인 사용 ({a['method']})" if a["ready"] else "키 없음 · claude 로그인 안 됨"
+    else:
+        detail = f"{a['label']} {agent.Key.masked()}"
+    out.append(item("key", "Claude 인증", a["ready"], detail,
+                    "위쪽에 API 키(sk-ant-api...)나 구독 토큰(claude setup-token, sk-ant-oat...)을 넣거나, "
+                    "터미널에서 claude auth login"))
     ok = (agent.R2W / "AGENTS.md").exists()
     rev = ""
     if ok:

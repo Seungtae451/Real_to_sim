@@ -1,7 +1,7 @@
 """End-to-end test of the GUI with a fake `claude` agent (no API key, no GPU, no network). `setup.sh` runs it.
 
 Covers: upload / path add, run creation, the agent command line, stream-json parsing, API-key redaction, outputs,
-follow-up with --resume, stop, Range requests and the request guards.
+follow-up with --resume, subscription token and claude-login auth, stop, Range requests and the request guards.
 """
 import http.client
 import json
@@ -19,21 +19,28 @@ import agent
 import real2sim_gui as gui
 
 FAKE_KEY = "sk-ant-test-0123456789abcdefghijklmnop"
+FAKE_TOKEN = "sk-ant-oat01-0123456789abcdefghijklmnop"
 FAKE_CLAUDE = r'''#!/usr/bin/env python3
 import json, os, sys, time
 args = sys.argv[1:]
 if "--version" in args:
     print("9.9.9 (Claude Code, fake)")
     sys.exit(0)
+if args[:2] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": os.environ.get("FAKE_LOGGED_IN") == "1", "authMethod": "claude.ai"}))
+    sys.exit(0)
 with open(os.environ["FAKE_ARGS_LOG"], "a") as f:
     f.write(json.dumps(args) + "\n")
+with open(os.environ["FAKE_ARGS_LOG"] + ".env", "a") as f:
+    f.write(json.dumps({k: k in os.environ for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")}) + "\n")
 prompt = args[args.index("-p") + 1]
 run = args[args.index("--add-dir") + 1]
 sid = "sess-resumed" if "--resume" in args else "sess-1"
 def out(o):
     print(json.dumps(o), flush=True)
 out({"type": "system", "subtype": "init", "session_id": sid, "model": args[args.index("--model") + 1], "tools": ["Bash", "Read"]})
-print("stderr-like line with key " + os.environ.get("ANTHROPIC_API_KEY", ""), flush=True)
+print("stderr-like line with key " + os.environ.get("ANTHROPIC_API_KEY", "")
+      + os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""), flush=True)
 out({"type": "assistant", "session_id": sid, "message": {"usage": {"input_tokens": 100, "output_tokens": 20},
      "content": [{"type": "text", "text": "영상을 확인합니다."},
                  {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls " + run}}]}})
@@ -93,7 +100,8 @@ def run():
         fake.write_text(FAKE_CLAUDE.replace("#!/usr/bin/env python3", "#!" + sys.executable))
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         os.environ["FAKE_ARGS_LOG"] = str(tmp / "args.jsonl")
-        os.environ.pop("ANTHROPIC_API_KEY", None)
+        for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "FAKE_LOGGED_IN"):
+            os.environ.pop(k, None)
         agent.save_settings({"claude": str(fake)})
         gui.APP.update(settings=agent.load_settings(), mgr=agent.Manager())
         gui.APP["checks"] = []
@@ -191,6 +199,43 @@ def run():
         args = json.loads((tmp / "args.jsonl").read_text().splitlines()[-1])
         check(args[args.index("--resume") + 1] == "sess-1" and "컵을 더 크게" in args[args.index("-p") + 1], "follow-up uses --resume")
         check(st["run"]["cost_total"] == 0.24, "cost accumulates over turns")
+
+        # subscription token (claude setup-token): no --bare, CLAUDE_CODE_OAUTH_TOKEN instead of ANTHROPIC_API_KEY
+        def last_run():
+            lines = (tmp / "args.jsonl").read_text().splitlines()
+            return json.loads(lines[-1]), json.loads((tmp / "args.jsonl.env").read_text().splitlines()[-1])
+        s, d, _ = req(port, "POST", "/api/key", {"key": FAKE_TOKEN})
+        st = json.loads(d)
+        check(s == 200 and st["auth"]["mode"] == "token" and FAKE_TOKEN not in d.decode(), "subscription token set")
+        s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "token run", "start": True})
+        rid4 = json.loads(d)["id"]
+        wait_status(port, rid4, "done")
+        args, env = last_run()
+        check("--bare" not in args and args[args.index("--setting-sources") + 1] == "project,local"
+              and "--strict-mcp-config" in args and env == {"ANTHROPIC_API_KEY": False, "CLAUDE_CODE_OAUTH_TOKEN": True},
+              "token run: no --bare, token passed as CLAUDE_CODE_OAUTH_TOKEN")
+        logs = (agent.RUNS / rid4 / "stream.jsonl").read_text()
+        check(FAKE_TOKEN not in logs and "[API_KEY]" in logs, "token redacted in logs")
+        req(port, "POST", "/api/delete", {"id": rid4})
+
+        # no key: the claude login on this PC
+        os.environ["ANTHROPIC_API_KEY"] = "sk-ant-shell-key-should-not-leak-000"
+        s, d, _ = req(port, "POST", "/api/key", {"key": ""})
+        st = json.loads(d)
+        check(st["auth"]["mode"] == "login" and not st["auth"]["ready"], "no key and not logged in")
+        s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "login run", "start": True})
+        check(s == 400 and "claude auth login" in json.loads(d)["error"], "run refused without any credentials")
+        os.environ["FAKE_LOGGED_IN"] = "1"
+        agent._login_cache["v"] = None
+        s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "login run", "start": True})
+        check(s == 200, "run allowed with claude login")
+        rid5 = json.loads(d)["id"]
+        wait_status(port, rid5, "done")
+        args, env = last_run()
+        check("--bare" not in args and env == {"ANTHROPIC_API_KEY": False, "CLAUDE_CODE_OAUTH_TOKEN": False},
+              "login run: no key in the environment")
+        os.environ.pop("ANTHROPIC_API_KEY")
+        req(port, "POST", "/api/delete", {"id": rid5})
 
         # stop
         s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "SLOW", "start": True})

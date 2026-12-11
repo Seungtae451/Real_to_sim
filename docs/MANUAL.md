@@ -2,7 +2,7 @@
 
 실제 환경을 찍은 영상으로 **Isaac Sim에서 돌아가는 시뮬레이션 장면(USD)** 을 만드는 로컬 GUI입니다.
 재구성은 [Real2Worlds2Real](https://github.com/real2worlds2real/real2worlds2real) 파이프라인이 하고, 그 파이프라인을 **Claude Code 에이전트**가
-입력한 Claude API 키로 실행합니다. 화면의 버튼은 한국어이므로 본문에서 화면에 보이는 이름을 그대로 **굵게** 씁니다.
+입력한 Claude API 키나 Claude 구독(Pro/Max) 로그인으로 실행합니다. 화면의 버튼은 한국어이므로 본문에서 화면에 보이는 이름을 그대로 **굵게** 씁니다.
 
 ---
 
@@ -34,7 +34,7 @@
 | 입력 | 환경을 찍은 영상(mp4, mov, mkv, webm, avi) 또는 사진 여러 장 + 할 일 설명(한국어 가능) |
 | 결과 | `runs/<작업>/output/scene.usdz` (Isaac Sim 5.1에서 File > Open), 미리보기 이미지, 한국어 요약 |
 | 재구성 코드 | Real2Worlds2Real (UC Berkeley · UIUC · CMU · NVIDIA, MIT 라이선스), git 서브모듈로 원본 그대로 사용 |
-| 에이전트 | Claude Code (`claude --bare -p`), 입력한 API 키로만 인증 |
+| 에이전트 | Claude Code (`claude -p`), API 키 · 구독 토큰 · 이 PC의 claude 로그인 중 하나로 인증 (10장) |
 | 필요한 것 | Linux, NVIDIA RTX GPU, Blender 4.5 LTS, bubblewrap, Isaac Sim 5.1 / Isaac Lab 2.3 (docker 이미지 또는 로컬 설치) |
 | 네트워크 | 설치 때, 그리고 실행 중 에이전트가 Anthropic API를 쓸 때 필요 |
 
@@ -54,6 +54,12 @@
 - `git`, `bubblewrap` (`sudo apt-get install -y git bubblewrap`)
 - Isaac Sim 실행: Docker + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), 또는 로컬 Isaac Lab 2.3
 - 디스크: 기본 약 5 GB (+ Isaac 이미지 약 20 GB, 정밀 모드 환경 수십 GB)
+
+**Ubuntu 22.04에서**: 그대로 설치됩니다. 깨끗한 22.04.5에서 `bash scripts/setup.sh`와 selftest가 통과하는 것을 확인했습니다. 다른 점은 아래뿐입니다.
+
+- Python 3.12가 기본으로 없으므로 `setup.sh`가 uv로 자동으로 받습니다 (약 30 MB). 인터넷이 막혀 있으면 `sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt-get install -y python3.12` 또는 `PYTHON=/usr/bin/python3.11 bash scripts/setup.sh`.
+- apt의 bubblewrap 0.6.1로 충분합니다. 24.04에서 필요한 apparmor 설정(12장)은 22.04에서는 필요 없습니다.
+- Isaac Sim 5.1은 NVIDIA 드라이버 580 이상을 권장합니다 (`nvidia-smi`로 확인). 오래된 드라이버면 `sudo ubuntu-drivers install` 등으로 올리세요.
 
 ### 2.2 설치 명령
 
@@ -130,12 +136,12 @@ Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-cap
 
 | 위치 | 내용 |
 |---|---|
-| 위쪽 | **Claude API 키** 입력, **기억**, **적용**, **확인**(키가 맞는지 Anthropic API에 물어봄), 키 상태, 모델 선택, 알림 |
+| 위쪽 | **API 키 / 구독 토큰** 입력 (비우면 claude 로그인), **기억**, **적용**, **확인**(키가 맞는지 Anthropic API에 물어봄), 키 상태, 모델 선택, 알림 |
 | 왼쪽 | **작업** 목록 (상태: 대기 / 실행 중 / 완료 / 실패 / 중지됨, 결과가 일부·막힘이면 그렇게 표시), **+ 새 작업** |
 | 가운데 | 새 작업 입력 화면, 또는 선택한 작업의 입력 영상 · 미리보기 · 에이전트 진행 기록 · 추가 지시 |
 | 오른쪽 | **환경 점검** (초록 = 준비됨, 빨강 = 필요, 노랑 = 정밀 모드/선택), **결과**, **설정** |
 
-환경 점검 항목: Claude Code, API 키, Real2Worlds2Real 코드, 호스트 Python 환경, Blender 4.5, bubblewrap, NVIDIA GPU, Isaac Sim 5.1,
+환경 점검 항목: Claude Code, Claude 인증, Real2Worlds2Real 코드, 호스트 Python 환경, Blender 4.5, bubblewrap, NVIDIA GPU, Isaac Sim 5.1,
 정밀 재구성 환경, 결과 보기용 Isaac Sim. 빨간 항목 밑에 해결 명령이 나옵니다. 설치 후 **다시 확인**을 누르세요.
 
 ---
@@ -242,10 +248,46 @@ python3 robots/tools/make_rby1_dg5f.py --yaw-right 90 --yaw-left 90            #
 
 ## 10. API 키와 비용
 
-- 키는 GUI 서버의 메모리에만 있고, 에이전트에는 환경 변수 `ANTHROPIC_API_KEY`로만 전달됩니다. 모든 로그에서 `[API_KEY]`로 가려집니다.
+### 10.1 인증 방법 세 가지
+
+API 키가 없어도 됩니다. 위쪽 입력칸에 무엇을 넣느냐에 따라 GUI가 알아서 고릅니다.
+
+| 입력칸 | 인증 | 요금 | 이럴 때 |
+|---|---|---|---|
+| API 키 `sk-ant-api...` | Console API 키 | 쓴 만큼 API 요금 | 회사/개인 API 계정이 있을 때 |
+| 구독 토큰 `sk-ant-oat...` | Claude 구독 (Pro/Max/Team/Enterprise) | 구독 사용량에서 차감 | API 키를 받기 어려울 때, 원격 서버 |
+| **비워 둠** | 이 PC의 `claude` 로그인 | 구독 사용량에서 차감 | 이 PC에서 이미 `claude`에 로그인했을 때 |
+
+**구독 토큰 만들기** (아무 PC에서나, 한 번만):
+
+```bash
+claude setup-token      # 브라우저로 Claude 계정에 로그인하면 sk-ant-oat... 오래 쓸 수 있는 토큰이 출력됩니다
+```
+
+출력된 토큰을 GUI 위쪽 입력칸에 붙여 넣고 **적용** → **확인**.
+
+**이 PC의 로그인을 그대로 쓰기**: GUI를 띄운 PC의 터미널에서 한 번 로그인하고, 입력칸은 비워 둡니다.
+
+```bash
+claude auth login       # 원격 서버라면 출력된 주소를 내 PC 브라우저에서 열어 로그인합니다
+claude auth status      # "loggedIn": true 이면 준비 완료
+```
+
+키 상태에 **Claude 로그인 사용**이 초록으로 나오면 됩니다. **확인** 버튼은 짧은 테스트 호출(Haiku)을 한 번 해서 실제로 되는지 봅니다.
+
+구독으로 돌릴 때 알아 둘 점:
+
+- 장면 하나에 에이전트가 수십 분~수 시간 일하므로 **구독 사용량 한도**에 걸릴 수 있습니다. Max 요금제가 넉넉하고, 한도에 걸리면 실패로 끝나니 나중에 **추가 지시**로 이어 가면 됩니다.
+- 화면의 비용은 API 요금으로 환산한 **추정치**이며 실제로 청구되지 않습니다.
+- 구독 모드에서는 `--bare`를 쓸 수 없어서(로그인 정보를 읽지 않음) 대신 `--setting-sources project,local`과 `--strict-mcp-config`로 내 개인 설정의 훅·플러그인·MCP 서버를 막습니다.
+- 셸에 `ANTHROPIC_API_KEY`가 남아 있으면 GUI가 그 키를 API 키로 읽습니다. 구독으로 쓰려면 `unset ANTHROPIC_API_KEY` 후 GUI를 다시 띄우세요.
+
+### 10.2 키 보관과 비용 상한
+
+- 키나 토큰은 GUI 서버의 메모리에만 있고, 에이전트에는 환경 변수(`ANTHROPIC_API_KEY` 또는 `CLAUDE_CODE_OAUTH_TOKEN`)로만 전달됩니다. 모든 로그에서 `[API_KEY]`로 가려집니다.
 - **기억**을 켜면 `~/.config/real2sim_gui/anthropic_key`(권한 600)에 저장되고 다음 실행 때 자동으로 읽습니다. 끄고 **적용**하면 파일을 지웁니다.
 - 셸에 `ANTHROPIC_API_KEY`가 이미 있으면 그 키를 씁니다.
-- 에이전트는 `claude --bare`로 실행되어 이 PC의 Claude 로그인, 개인 설정·훅·플러그인·MCP 서버를 쓰지 않고 **입력한 키로만** 인증합니다.
+- API 키로 돌릴 때는 `claude --bare`로 실행되어 이 PC의 Claude 로그인, 개인 설정·훅·플러그인·MCP 서버를 쓰지 않고 **입력한 키로만** 인증합니다.
 - **비용 상한 (USD)**: 에이전트를 한 번 실행할 때의 최대 API 비용 (`--max-budget-usd`). 0이면 제한 없음. 장면 하나는 모델과 장면 복잡도에 따라 수 달러~수십 달러가 들 수 있습니다.
 - 모델: Claude Opus 5.5(권장), Fable 5.2, Sonnet 5.5(저렴), Haiku 5.5(가장 저렴, 품질 낮음).
 
@@ -276,7 +318,9 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 
 | 증상 | 해결 |
 |---|---|
-| `Authentication error`, "API 키 인증 실패" | 키를 다시 넣고 **확인**. 콘솔에서 키가 살아 있는지, 결제 수단이 있는지 확인 |
+| `Authentication error`, "인증 실패" | 키를 다시 넣고 **확인**. API 키면 콘솔에서 키와 결제 수단을, 구독 토큰이면 `claude setup-token`으로 새로 만들고, 로그인이면 `claude auth login`을 다시 |
+| "인증 정보가 없습니다" | 입력칸이 비었고 이 PC의 `claude`도 로그인되어 있지 않음. 10.1 참고 |
+| 구독으로 돌리다 중간에 멈춤 (`rate limit`, `usage limit`) | 구독 사용량 한도. 한도가 풀린 뒤 **추가 지시**로 이어 가기 |
 | 에이전트가 바로 `BLOCKED.md`를 쓰고 멈춤 | 오른쪽 환경 점검의 빨간 항목을 해결하고 **다시 시작** |
 | Blender 다운로드 실패 | `download.blender.org` 접속 확인 후 `bash scripts/setup.sh`, 또는 Blender 4.5를 직접 설치하고 설정에 경로 입력 |
 | bubblewrap 점검 실패 (설치는 됨) | Ubuntu 24.04는 비특권 사용자 네임스페이스가 막혀 있을 수 있습니다: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |

@@ -169,7 +169,7 @@ class Key:
     def set(cls, key, remember):
         key = (key or "").strip()
         if key and not re.fullmatch(r"[A-Za-z0-9_\-]{20,300}", key):
-            raise ValueError("API 키 형식이 아닙니다 (sk-ant-... 형태).")
+            raise ValueError("키 형식이 아닙니다 (API 키 sk-ant-api... 또는 구독 토큰 sk-ant-oat...).")
         cls.value = key
         if remember and key:
             KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -186,17 +186,91 @@ class Key:
         return (v[:7] + "…" + v[-4:]) if len(v) > 12 else ("설정됨" if v else "")
 
     @classmethod
+    def is_token(cls):
+        """A Claude subscription token from `claude setup-token` (sk-ant-oat...), not a Console API key."""
+        return cls.value.startswith("sk-ant-oat")
+
+    @classmethod
     def redact(cls, text):
         return text.replace(cls.value, "[API_KEY]") if cls.value and len(cls.value) > 8 else text
 
 
-def verify_key(key=None):
-    """Ask the Anthropic API which models this key can use (GET /v1/models). Returns (ok, message, model ids)."""
+# Auth modes. api_key: Console API key, `claude --bare` (strictly ANTHROPIC_API_KEY). token: subscription token from
+# `claude setup-token`, passed as CLAUDE_CODE_OAUTH_TOKEN. login: no key in the GUI, the `claude` login already on
+# this PC (`claude auth login`, Pro/Max/Team/Enterprise account). --bare never reads OAuth, so the last two run without it.
+AUTH_LABELS = {"api_key": "API 키", "token": "구독 토큰", "login": "Claude 로그인"}
+_login_cache = {"t": 0.0, "v": None}
+
+
+def auth_mode():
+    if not Key.value:
+        return "login"
+    return "token" if Key.is_token() else "api_key"
+
+
+def login_status(settings, fresh=False):
+    """`claude auth status --json` without our key: (logged in, auth method). Cached for 15 s."""
+    if not fresh and _login_cache["v"] is not None and time.time() - _login_cache["t"] < 15:
+        return _login_cache["v"]
+    v = (False, "")
+    claude = find_claude(settings)
+    if claude:
+        env = {k: x for k, x in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        try:
+            out = subprocess.run([claude, "auth", "status", "--json"], env=env, capture_output=True, text=True,
+                                 timeout=20, stdin=subprocess.DEVNULL).stdout
+            j = json.loads(out[out.find("{"):] or "{}")
+            v = (bool(j.get("loggedIn")), str(j.get("authMethod") or ""))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    _login_cache.update(t=time.time(), v=v)
+    return v
+
+
+def auth_state(settings):
+    mode = auth_mode()
+    d = {"mode": mode, "label": AUTH_LABELS[mode], "ready": True, "method": ""}
+    if mode == "login":
+        d["ready"], d["method"] = login_status(settings)
+    return d
+
+
+def _verify_with_claude(settings, mode, key):
+    """Token or login: one tiny headless call (`claude -p`, no tools) is the only reliable check."""
+    claude = find_claude(settings)
+    if not claude:
+        return False, "Claude Code(claude 명령)가 없습니다.", []
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    if mode == "token":
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = key
+    try:
+        p = subprocess.run([claude, "-p", "Reply with the single word OK.", "--output-format", "json",
+                            "--model", "claude-haiku-5-5", "--tools", "", "--setting-sources", "project,local",
+                            "--strict-mcp-config", "--no-session-persistence"],
+                           env=env, cwd=str(ROOT), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        j = json.loads(p.stdout[p.stdout.find("{"):] or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return False, f"확인 실패: {type(e).__name__}: {e}", []
+    if p.returncode == 0 and not j.get("is_error"):
+        return True, ("구독 토큰 확인됨" if mode == "token" else "Claude 로그인 확인됨") + " (짧은 테스트 호출 성공)", []
+    msg = Key.redact(str(j.get("result") or p.stdout or p.stderr).strip())[:300]
+    hint = "토큰을 다시 만드세요: claude setup-token" if mode == "token" else "터미널에서 claude auth login 으로 다시 로그인하세요"
+    return False, f"인증 실패: {msg} · {hint}", []
+
+
+def verify_key(key=None, settings=None):
+    """Check the credentials the next run will use. Returns (ok, message, model ids)."""
     import urllib.error
     import urllib.request
+    settings = settings or load_settings()
     key = (key or Key.value).strip()
     if not key:
-        return False, "API 키를 입력하세요.", []
+        ok, method = login_status(settings, fresh=True)
+        if not ok:
+            return False, "키가 없고 이 PC의 claude도 로그인되어 있지 않습니다. 터미널에서 claude auth login 을 하거나 키를 넣으세요.", []
+        return _verify_with_claude(settings, "login", "")
+    if key.startswith("sk-ant-oat"):
+        return _verify_with_claude(settings, "token", key)
     req = urllib.request.Request("https://api.anthropic.com/v1/models?limit=100",
                                  headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
     try:
@@ -486,7 +560,12 @@ class Manager:
 
     def agent_env(self, settings):
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "OPENAI_API_KEY")}
-        env["ANTHROPIC_API_KEY"] = Key.value
+        mode = auth_mode()
+        env.pop("ANTHROPIC_API_KEY", None)   # it would win over a subscription login
+        if mode == "api_key":
+            env["ANTHROPIC_API_KEY"] = Key.value
+        elif mode == "token":
+            env["CLAUDE_CODE_OAUTH_TOKEN"] = Key.value
         env["ASTRA_REPO"] = str(R2W)
         env["PYTHONPATH"] = os.pathsep.join(str(R2W / p) for p in ("real2sim/src", "policy_development/src", "end_to_end/src"))
         paths = [str(R2W / "bin")]
@@ -512,11 +591,13 @@ class Manager:
         with r.lock:
             if r.running():
                 raise ValueError("이미 실행 중입니다.")
-            if not Key.value:
-                raise ValueError("위쪽에 Claude API 키를 먼저 넣어 주세요.")
             claude = find_claude(settings)
             if not claude:
                 raise ValueError("Claude Code(claude 명령)가 없습니다. bash scripts/setup.sh 를 실행하세요.")
+            mode = auth_mode()
+            if mode == "login" and not login_status(settings, fresh=True)[0]:
+                raise ValueError("인증 정보가 없습니다. 위쪽에 API 키나 구독 토큰을 넣거나, "
+                                 "이 PC의 터미널에서 claude auth login 으로 로그인하세요.")
             if not (R2W / "AGENTS.md").exists():
                 raise ValueError("real2worlds2real 서브모듈이 비어 있습니다. bash scripts/setup.sh 를 실행하세요.")
             resume = r.meta.get("session_id") if followup is not None else None
@@ -530,9 +611,11 @@ class Manager:
             with open(r.dir / "prompt.md", "a", encoding="utf-8") as f:
                 f.write(f"\n\n<!-- {_now()} {'follow-up' if resume else 'start'} -->\n\n{prompt}\n")
             model = settings["model"]
-            # --bare: auth strictly by ANTHROPIC_API_KEY, none of the person's own hooks, plugins, MCP servers or
-            # CLAUDE.md files leak into the run.
-            cmd = [claude, "--bare", "--strict-mcp-config", "-p", prompt, "--output-format", "stream-json", "--verbose",
+            # API key: --bare, auth strictly by ANTHROPIC_API_KEY, none of the person's own hooks, plugins, MCP
+            # servers or CLAUDE.md files leak into the run. Subscription (token / login): --bare never reads OAuth, so
+            # skip the user-level settings (their hooks and plugins) and MCP servers instead.
+            iso = ["--bare"] if mode == "api_key" else ["--setting-sources", "project,local"]
+            cmd = [claude, *iso, "--strict-mcp-config", "-p", prompt, "--output-format", "stream-json", "--verbose",
                    "--model", model,
                    "--permission-mode", "acceptEdits", "--allowedTools", ",".join(ALLOWED_TOOLS),
                    "--add-dir", str(r.dir)]
@@ -542,7 +625,7 @@ class Manager:
                 cmd += ["--resume", resume]
             r.add_event({"k": "user", "text": followup.strip() if followup is not None else
                          f"작업 시작: {r.meta['request']['task']}"})
-            r.meta.update(status="running", model=model, started=_now(), cost_usd=None, turns=None)
+            r.meta.update(status="running", model=model, auth=mode, started=_now(), cost_usd=None, turns=None)
             r.save()
             r.proc = subprocess.Popen(cmd, cwd=str(R2W), env=self.agent_env(settings), stdin=subprocess.DEVNULL,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
@@ -575,7 +658,7 @@ class Manager:
                                 e["text"] = "실패로 끝났습니다." if e.get("err") else "에이전트가 작업을 마쳤습니다."
                             if e.get("err") and "Authentication" in e["text"] + getattr(r, "last_say", ""):
                                 r.add_event(e)
-                                e = {"k": "sys", "err": True, "text": "API 키 인증 실패: 위쪽 '확인' 버튼으로 키를 점검하세요."}
+                                e = {"k": "sys", "err": True, "text": "인증 실패: 위쪽 '확인' 버튼으로 키, 구독 토큰 또는 claude 로그인을 점검하세요."}
                         r.add_event(e)
         finally:
             raw.close()
