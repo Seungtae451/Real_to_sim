@@ -28,7 +28,31 @@ echo "== uv venv envs/recon (Python 3.11)"
 [ -x envs/recon/bin/python ] || uv venv envs/recon --python 3.11
 # shellcheck disable=SC1091
 source envs/recon/bin/activate
-uv pip install torch==2.7.0 torchvision==0.22.0 --index-url "${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}"
+
+# torch must be the CUDA 12.8 build: the prebuilt pytorch3d / nvdiffrast / kaolin load libc10_cuda.so, which a CPU
+# build lacks. Pin the local version (+cu128) so no index can hand out +cpu, and find the PyTorch mirror this machine
+# already uses (uv / pip settings and environment), since download.pytorch.org is often blocked on company networks.
+torch_indexes() {
+  if [ -n "${TORCH_INDEX:-}" ]; then echo "$TORCH_INDEX"; return; fi
+  {
+    printf '%s\n' "${UV_INDEX:-}" "${UV_EXTRA_INDEX_URL:-}" "${UV_INDEX_URL:-}" "${UV_DEFAULT_INDEX:-}" \
+      "${PIP_INDEX_URL:-}" "${PIP_EXTRA_INDEX_URL:-}" "${PYPI_MIRROR:-}"
+    cat "${UV_CONFIG_FILE:-/dev/null}" "${XDG_CONFIG_HOME:-$HOME/.config}/uv/uv.toml" /etc/uv/uv.toml \
+      "${PIP_CONFIG_FILE:-/dev/null}" "$HOME/.config/pip/pip.conf" "$HOME/.pip/pip.conf" /etc/pip.conf \
+      /etc/xdg/pip/pip.conf 2>/dev/null
+  } | grep -oE 'https?://[^"'"'"' ,;]+' | grep -i pytorch | sed 's#/*$##' | awk '!seen[$0]++' \
+    | awk '{print (index($0, "cu128") ? 0 : 1) "\t" $0}' | sort -s -k1,1 | cut -f2
+  echo "https://download.pytorch.org/whl/cu128"
+}
+TORCH_OK=""
+for idx in $(torch_indexes); do
+  echo "   torch 2.7.0+cu128 from $idx"
+  if uv pip install "torch==2.7.0+cu128" "torchvision==0.22.0+cu128" --index-url "$idx"; then TORCH_OK="$idx"; break; fi
+done
+[ -n "$TORCH_OK" ] || die "Could not install torch 2.7.0+cu128 from any PyTorch index above.
+Give the company PyTorch mirror (cu128) explicitly:  TORCH_INDEX=https://<mirror>/.../whl/cu128 bash scripts/setup.sh --full"
+python -c "import torch, sys; v = torch.version.cuda or 'none'; print('torch', torch.__version__, 'CUDA', v); sys.exit(0 if v.startswith('12.8') else 1)" \
+  || die "torch is not the CUDA 12.8 build. Set TORCH_INDEX to the company PyTorch cu128 mirror and run again."
 
 echo "== locked requirements (source-only packages from wheels/recon)"
 LOCK="$(mktemp)"
