@@ -93,7 +93,8 @@ GUI가 켜져 있었다면 끄고(Ctrl+C) `bash scripts/run_gui.sh`로 다시 �
   그래서 소스 빌드 오류(`prepare_metadata_for_build_wheel failed`)가 나지 않고, **conda와 CUDA 툴킷이 필요 없습니다.**
 - CUDA 확장은 RTX 30/40/50 시리즈(sm_86, sm_89, sm_120)용입니다. 다른 GPU면 자동으로 소스 빌드로 넘어가고, 그때만 CUDA 12.8 툴킷이 필요합니다 (아래).
 - torch와 나머지 패키지는 회사 미러에서 받습니다. 미러가 PyPI와 PyTorch로 나뉜 경우를 위해 `UV_INDEX_STRATEGY=unsafe-best-match`가 기본으로 켜져 있습니다.
-  PyTorch 미러 주소를 직접 주려면 `TORCH_INDEX=https://<미러>/.../whl/cu128`.
+  torch는 GPU용(`2.7.0+cu128`)으로 고정해서 받고, PyTorch 미러는 이 PC의 uv·pip 설정(`~/.config/uv/uv.toml`, `/etc/uv/uv.toml`, `pip.conf`, `UV_*`·`PIP_*` 환경 변수)에서
+  `pytorch`가 들어간 주소를 자동으로 찾아 씁니다. 못 찾으면 `TORCH_INDEX=https://<미러>/.../whl/cu128`로 직접 지정합니다.
 - SAM 3D 가중치는 Hugging Face에서 접근 승인을 받고 `hf auth login`을 먼저 해야 합니다. 없이 진행하려면 `SAM3D_CHECKPOINTS=0`.
 
 ```bash
@@ -333,6 +334,7 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 |---|---|
 | `Authentication error`, "인증 실패" | 키를 다시 넣고 **확인**. API 키면 콘솔에서 키와 결제 수단을, 구독 토큰이면 `claude setup-token`으로 새로 만들고, 로그인이면 `claude auth login`을 다시 |
 | `Not logged in · Please run /login` | GUI를 띄운 **같은 PC, 같은 사용자**의 터미널에서 `claude auth status`와 `claude -p "hi"`를 실행해 보세요. `claude -p`도 같은 오류면 `claude auth login`으로 다시 로그인합니다 (원격 서버면 서버에서). `-p`는 되는데 GUI만 안 되면 셸에 `CLAUDE_CONFIG_DIR`이 있는지 보고, 있다면 그 상태로 GUI를 다시 띄웁니다. 가장 확실한 방법은 `claude setup-token`으로 만든 토큰을 입력칸에 넣는 것입니다 |
+| 정밀 모드 설치 중 `libc10_cuda.so: cannot open shared object file` | GPU용이 아닌 torch(CPU 버전)가 설치된 경우입니다. 최신 버전으로 `git pull` 후 `bash scripts/setup.sh --full`을 다시 실행하면 `torch 2.7.0+cu128`로 바꿔 설치합니다. 그래도 안 되면 `TORCH_INDEX=<사내 PyTorch cu128 미러>`를 붙입니다 |
 | "인증 정보가 없습니다" | 입력칸이 비었고 이 PC의 `claude`도 로그인되어 있지 않음. 10.1 참고 |
 | 구독으로 돌리다 중간에 멈춤 (`rate limit`, `usage limit`) | 구독 사용량 한도. 한도가 풀린 뒤 **추가 지시**로 이어 가기 |
 | 에이전트가 바로 `BLOCKED.md`를 쓰고 멈춤 | 오른쪽 환경 점검의 빨간 항목을 해결하고 **다시 시작** |
