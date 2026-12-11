@@ -27,8 +27,9 @@ Image_Augmentation_GUI, Supermimic_GUI).
   is Bash/Read/Edit, which is all the CLI-driven pipeline needs.
 - Auth mode follows the key field: `sk-ant-api...` → API key + `--bare`; `sk-ant-oat...` (`claude setup-token`) →
   `CLAUDE_CODE_OAUTH_TOKEN`; empty → the machine's `claude auth login` (checked with `claude auth status --json`).
-  `--bare` never reads OAuth, so subscription runs use `--setting-sources project,local --strict-mcp-config` instead
-  (no user-level hooks/plugins/MCP) and drop `ANTHROPIC_API_KEY` from the env so it cannot win over the login.
+  `--bare` never reads OAuth. Token runs use `--setting-sources project,local` (no user-level hooks/plugins). Login
+  runs keep user settings, because the login can live there (apiKeyHelper or env in ~/.claude/settings.json).
+  Both use `--strict-mcp-config` and drop `ANTHROPIC_API_KEY` from the env so it cannot win over the login.
   Subscription check = one `claude -p` call on Haiku with no tools.
 - Prompt (`prompt_template.md`): read AGENTS.md → use-real2sim; inspect frames first; route metric (twin-capture,
   needs envs/recon) or quick (`task init --scene --scene-runner`); never ask, record decisions; never fake acceptance;

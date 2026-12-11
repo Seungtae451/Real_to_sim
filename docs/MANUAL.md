@@ -273,7 +273,7 @@ claude auth status      # "loggedIn": true 이면 준비 완료
 
 - 장면 하나에 에이전트가 수십 분~수 시간 일하므로 **구독 사용량 한도**에 걸릴 수 있습니다. Max 요금제가 넉넉하고, 한도에 걸리면 실패로 끝나니 나중에 **추가 지시**로 이어 가면 됩니다.
 - 화면의 비용은 API 요금으로 환산한 **추정치**이며 실제로 청구되지 않습니다.
-- 구독 모드에서는 `--bare`를 쓸 수 없어서(로그인 정보를 읽지 않음) 대신 `--setting-sources project,local`과 `--strict-mcp-config`로 내 개인 설정의 훅·플러그인·MCP 서버를 막습니다.
+- 구독 모드에서는 `--bare`를 쓸 수 없습니다(로그인 정보를 읽지 않음). 구독 토큰은 `--setting-sources project,local`로 내 개인 설정의 훅·플러그인을 막고, 로그인 모드는 로그인이 개인 설정(`~/.claude/settings.json`)에 들어 있을 수 있어 개인 설정을 그대로 읽습니다. 두 모드 모두 `--strict-mcp-config`로 MCP 서버는 막습니다.
 - 셸에 `ANTHROPIC_API_KEY`가 남아 있으면 GUI가 그 키를 API 키로 읽습니다. 구독으로 쓰려면 `unset ANTHROPIC_API_KEY` 후 GUI를 다시 띄우세요.
 
 ### 10.2 키 보관과 비용 상한
@@ -313,6 +313,7 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 | 증상 | 해결 |
 |---|---|
 | `Authentication error`, "인증 실패" | 키를 다시 넣고 **확인**. API 키면 콘솔에서 키와 결제 수단을, 구독 토큰이면 `claude setup-token`으로 새로 만들고, 로그인이면 `claude auth login`을 다시 |
+| `Not logged in · Please run /login` | GUI를 띄운 **같은 PC, 같은 사용자**의 터미널에서 `claude auth status`와 `claude -p "hi"`를 실행해 보세요. `claude -p`도 같은 오류면 `claude auth login`으로 다시 로그인합니다 (원격 서버면 서버에서). `-p`는 되는데 GUI만 안 되면 셸에 `CLAUDE_CONFIG_DIR`이 있는지 보고, 있다면 그 상태로 GUI를 다시 띄웁니다. 가장 확실한 방법은 `claude setup-token`으로 만든 토큰을 입력칸에 넣는 것입니다 |
 | "인증 정보가 없습니다" | 입력칸이 비었고 이 PC의 `claude`도 로그인되어 있지 않음. 10.1 참고 |
 | 구독으로 돌리다 중간에 멈춤 (`rate limit`, `usage limit`) | 구독 사용량 한도. 한도가 풀린 뒤 **추가 지시**로 이어 가기 |
 | 에이전트가 바로 `BLOCKED.md`를 쓰고 멈춤 | 오른쪽 환경 점검의 빨간 항목을 해결하고 **다시 시작** |
