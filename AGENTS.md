@@ -172,7 +172,7 @@ If `checks` is empty, wait 10 seconds and run it again. How to read it:
 
 | `need` | Meaning |
 |---|---|
-| `required` | Must be OK before any run. `Claude API 키` is expected to be `--` now: the person enters it in the GUI. |
+| `required` | Must be OK before any run. `Claude 인증` may be `--` now: the person enters a key or token in the GUI, or logs in (below). |
 | `quick` | Needed to build scenes (Blender, bubblewrap, GPU, Isaac Sim). |
 | `metric` | Only for 정밀 모드 (`setup.sh --full`). `--` is fine otherwise. |
 | `optional` | Only for the **Isaac Sim에서 열기** button. |
@@ -180,8 +180,11 @@ If `checks` is empty, wait 10 seconds and run it again. How to read it:
 For every `--` row except the API key and `metric` / `optional`, try the `fix:` command yourself if it needs no `sudo`
 (for example `bash scripts/setup.sh`), then run this step again. Put the rest in the report.
 
-The API key: if the environment variable `ANTHROPIC_API_KEY` was set when the GUI started, the GUI uses it and the row is OK.
-Otherwise the person types it into the GUI's top bar (`sk-ant-...`) → **적용** → **확인**. Do not ask for it.
+Claude auth, one of three (MANUAL section 10.1): an API key `sk-ant-api...`, or a subscription token `sk-ant-oat...` from
+`claude setup-token`, typed into the GUI's top bar → **적용** → **확인**; or no key at all and the `claude` login on this
+machine (`claude auth login`, a Pro/Max/Team/Enterprise account), shown as **Claude 로그인 사용**. If
+`ANTHROPIC_API_KEY` was set when the GUI started, the GUI uses it. Do not ask for a key or token, and do not run
+`claude auth login` for the person: they do it themselves in a terminal.
 
 ## Step 7 — Tell the person
 
@@ -194,8 +197,9 @@ Report in their language, briefly:
      `http://localhost:<PORT>/`. Fill in the user name and host name if you know them (`whoami`, `hostname -f`).
 3. **Environment check:** the table from Step 6, and for each remaining `--` row the exact command they must run
    (the `sudo` ones, e.g. `sudo apt-get install -y bubblewrap`).
-4. **Next steps for them:** enter the Claude API key in the top bar → **적용** → **확인**; drop a video, write the task,
-   press **시뮬레이션 만들기 시작**. Mention that runs cost money on their API account (default cap: 30 USD per run, in settings)
+4. **Next steps for them:** enter a Claude API key or subscription token (`claude setup-token`) in the top bar → **적용** →
+   **확인**, or leave it empty after `claude auth login` on this machine; drop a video, write the task,
+   press **시뮬레이션 만들기 시작**. Mention that runs cost money on their API account (or use their subscription limits) (default cap: 30 USD per run, in settings)
    and take tens of minutes to hours. Filming tips: `docs/MANUAL.md` section 4.
 5. **Running in the background:** the GUI runs in tmux session `real2sim` (`tmux attach -t real2sim` to see it,
    Ctrl+C there to stop it) or via `nohup` (stop it with `pkill -f real2sim_gui.py`). Restart: `bash scripts/run_gui.sh`.

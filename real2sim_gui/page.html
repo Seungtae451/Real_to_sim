@@ -111,10 +111,10 @@ video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-ra
 <body><div id="app">
 <header>
  <h1>Real <b>to Sim</b></h1>
- <input id="key" type="password" placeholder="Claude API 키 (sk-ant-...)" autocomplete="off" spellcheck="false">
+ <input id="key" type="password" placeholder="API 키 sk-ant-api… / 구독 토큰 sk-ant-oat… (비우면 claude 로그인)" autocomplete="off" spellcheck="false">
  <label class="row" style="font-size:12px;color:var(--mute);gap:4px" title="이 PC의 ~/.config/real2sim_gui/anthropic_key 에 저장 (권한 600)"><input type="checkbox" id="remember">기억</label>
  <button id="keybtn">적용</button>
- <button id="verifybtn" title="Anthropic API에 키가 맞는지 물어봅니다">확인</button>
+ <button id="verifybtn" title="다음 실행에 쓸 인증(API 키, 구독 토큰 또는 이 PC의 claude 로그인)이 되는지 확인합니다">확인</button>
  <span id="keystate"></span>
  <select id="model" title="에이전트 모델"></select>
  <span id="toast"></span>
@@ -199,8 +199,8 @@ function opts(sel,list,val){sel.innerHTML=list.map(([v,l])=>`<option value="${es
 
 async function loadState(){S=await api('/api/state');render();}
 function render(){
- const k=S.key;$('#keystate').textContent=k.set?('키: '+k.masked+(k.remembered?' (저장됨)':'')):'키 없음';
- $('#keystate').className=k.set?'good':'err';$('#remember').checked=k.remembered;
+ const k=S.key,a=S.auth||{};$('#keystate').textContent=k.set?(a.label+': '+k.masked+(k.remembered?' (저장됨)':'')):(a.ready?'Claude 로그인 사용':'키 없음 · 로그인 안 됨');
+ $('#keystate').className=(k.set||a.ready)?'good':'err';$('#remember').checked=k.remembered;
  if(!$('#model').options.length)opts($('#model'),S.models);$('#model').value=S.settings.model;
  if(!$('#robot').options.length){opts($('#robot'),S.robots,S.robots.some(r=>r[0]==='rby1_dg5f')?'rby1_dg5f':'vega_1p_sharpa');opts($('#goal'),S.goals,'scene');opts($('#route'),S.routes,'auto');}
  const st=S.settings;$('#s_blender').value=st.blender;$('#s_runtime').value=st.isaac_runtime;$('#s_image').value=st.isaac_image;
@@ -331,9 +331,9 @@ $('#rerunbtn').onclick=async()=>{try{await api('/api/start',{id:cur});stopPoll()
 
 // ---------- header + settings
 $('#newbtn').onclick=showForm;
-$('#keybtn').onclick=async()=>{try{S=await api('/api/key',{key:$('#key').value,remember:$('#remember').checked});$('#key').value='';render();toast('API 키를 적용했습니다.','good');}catch(e){toast(e.message,'err');}};
+$('#keybtn').onclick=async()=>{try{S=await api('/api/key',{key:$('#key').value,remember:$('#remember').checked});$('#key').value='';render();toast(S.key.set?S.auth.label+' 적용 완료.':'키를 지웠습니다. 이 PC의 claude 로그인을 씁니다.','good');}catch(e){toast(e.message,'err');}};
 $('#key').onkeydown=e=>{if(e.key==='Enter')$('#keybtn').click();};
-$('#verifybtn').onclick=async()=>{toast('키 확인 중…');try{const j=await api('/api/key/verify',{key:$('#key').value});
+$('#verifybtn').onclick=async()=>{toast('인증 확인 중…');try{const j=await api('/api/key/verify',{key:$('#key').value});
  toast(j.message,j.ok?'good':'err');if(j.ok&&j.models.length&&!j.models.includes($('#model').value))toast(j.message+' · 단, 선택한 모델이 목록에 없습니다.','err');}catch(e){toast(e.message,'err');}};
 function settingsBody(){return{model:$('#model').value,blender:$('#s_blender').value,isaac_runtime:$('#s_runtime').value,isaac_image:$('#s_image').value,
  isaaclab_root:$('#s_labroot').value,isaac_python:$('#s_ipy').value,max_budget_usd:+$('#s_budget').value||0};}

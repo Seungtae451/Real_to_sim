@@ -53,6 +53,7 @@ def state():
     return {"settings": APP["settings"], "models": agent.MODELS, "robots": agent.robot_choices(), "goals": agent.GOALS,
             "routes": agent.ROUTES, "key": {"set": bool(agent.Key.value), "masked": agent.Key.masked(),
                                             "remembered": agent.KEY_FILE.is_file()},
+            "auth": agent.auth_state(APP["settings"]),
             "runs": APP["mgr"].list(), "checks": APP["checks"], "checks_busy": APP["checks_busy"],
             "root": str(agent.ROOT)}
 
@@ -175,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
                 refresh_checks()
                 return self.reply(state())
             if path == "/api/key/verify":
-                ok, msg, ids = agent.verify_key(req.get("key") or None)
+                ok, msg, ids = agent.verify_key(req.get("key") or None, s)
                 return self.reply({"ok": ok, "message": msg, "models": ids})
             if path == "/api/settings":
                 with LOCK:
