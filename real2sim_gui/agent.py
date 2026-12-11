@@ -31,12 +31,23 @@ UPLOADS = RUNS / "_uploads"
 SETTINGS_FILE = ROOT / "settings.json"
 KEY_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "real2sim_gui" / "anthropic_key"
 
+# "default" passes no --model: Claude Code uses the model its own login or settings pick (a company gateway or a
+# plan may not serve every name). The aliases resolve to the latest model of that family for the account.
 MODELS = [
-    ("claude-opus-5-5", "Claude Opus 5.5 (권장)"),
-    ("claude-fable-5-2", "Claude Fable 5.2"),
-    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (저렴)"),
-    ("claude-haiku-5-5", "Claude Haiku 5.5 (가장 저렴, 품질 낮음)"),
+    ("default", "Claude Code 기본 모델 (권장, 계정에 맞게 자동)"),
+    ("opus", "Opus 최신"),
+    ("fable", "Fable 최신"),
+    ("sonnet", "Sonnet 최신 (저렴)"),
+    ("haiku", "Haiku 최신 (가장 저렴, 품질 낮음)"),
+    ("claude-opus-5-5", "claude-opus-5-5 (이름 고정)"),
+    ("claude-sonnet-5-5", "claude-sonnet-5-5 (이름 고정)"),
 ]
+
+
+def model_args(model):
+    return [] if not model or model == "default" else ["--model", model]
+
+
 BUILTIN_ROBOTS = [
     ("vega_1p_sharpa", "Dexmate Vega 1P + Sharpa 손 (저장소 기본)"),
     ("franka_panda", "Franka Panda"),
@@ -88,7 +99,7 @@ USD_EXT = {".usd", ".usda", ".usdc", ".usdz"}
 ALLOWED_TOOLS = ["Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "LS", "TodoWrite", "Task",
                  "NotebookEdit", "WebFetch", "WebSearch"]
 DEFAULT_SETTINGS = {
-    "model": "claude-opus-5-5",
+    "model": "default",
     "blender": "",              # empty: auto (real2sim/third_party/blender/current/blender, then PATH)
     "isaac_runtime": "docker",  # docker | apptainer | local
     "isaac_image": "nvcr.io/nvidia/isaac-lab:2.3.0",
@@ -105,6 +116,8 @@ def load_settings():
         s.update({k: v for k, v in json.loads(SETTINGS_FILE.read_text("utf-8")).items() if k in DEFAULT_SETTINGS})
     except (OSError, ValueError):
         pass
+    if s["model"] not in dict(MODELS):   # a name from an older version
+        s["model"] = "default"
     return s
 
 
@@ -252,7 +265,7 @@ def _verify_with_claude(settings, mode, key):
         env["CLAUDE_CODE_OAUTH_TOKEN"] = key
     try:
         p = subprocess.run([claude, "-p", "Reply with the single word OK.", "--output-format", "json",
-                            "--model", "claude-haiku-5-5", "--tools", "", *isolation_flags(mode),
+                            *model_args(settings.get("model")), "--tools", "", *isolation_flags(mode),
                             "--strict-mcp-config", "--no-session-persistence"],
                            env=env, cwd=str(ROOT), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
         j = json.loads(p.stdout[p.stdout.find("{"):] or "{}")
@@ -262,6 +275,8 @@ def _verify_with_claude(settings, mode, key):
         return True, ("구독 토큰 확인됨" if mode == "token" else "Claude 로그인 확인됨") + " (짧은 테스트 호출 성공)", []
     msg = Key.redact(str(j.get("result") or p.stdout or p.stderr).strip())[:300]
     hint = "토큰을 다시 만드세요: claude setup-token" if mode == "token" else "터미널에서 claude auth login 으로 다시 로그인하세요"
+    if "model" in msg.lower():
+        return False, f"모델 문제: {msg} · 설정의 모델을 'Claude Code 기본 모델'로 바꿔 보세요.", []
     return False, f"인증 실패: {msg} · {hint}", []
 
 
@@ -623,7 +638,7 @@ class Manager:
             # skip the user-level settings (their hooks and plugins) and MCP servers instead.
             iso = isolation_flags(mode)
             cmd = [claude, *iso, "--strict-mcp-config", "-p", prompt, "--output-format", "stream-json", "--verbose",
-                   "--model", model,
+                   *model_args(model),
                    "--permission-mode", "acceptEdits", "--allowedTools", ",".join(ALLOWED_TOOLS),
                    "--add-dir", str(r.dir)]
             if settings.get("max_budget_usd"):
@@ -663,7 +678,11 @@ class Manager:
                         elif e["k"] == "end":
                             if e["text"] == getattr(r, "last_say", None):  # the final reply was already shown
                                 e["text"] = "실패로 끝났습니다." if e.get("err") else "에이전트가 작업을 마쳤습니다."
-                            if e.get("err") and "Authentication" in e["text"] + getattr(r, "last_say", ""):
+                            if e.get("err") and "selected model" in e["text"] + getattr(r, "last_say", ""):
+                                r.add_event(e)
+                                e = {"k": "sys", "err": True, "text": "이 계정에서 쓸 수 없는 모델입니다. 위쪽 모델을 "
+                                     "'Claude Code 기본 모델'로 바꾸고 다시 실행하세요."}
+                            elif e.get("err") and "Authentication" in e["text"] + getattr(r, "last_say", ""):
                                 r.add_event(e)
                                 e = {"k": "sys", "err": True, "text": "인증 실패: 위쪽 '확인' 버튼으로 키, 구독 토큰 또는 claude 로그인을 점검하세요."}
                         r.add_event(e)

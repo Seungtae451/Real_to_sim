@@ -334,7 +334,7 @@ $('#newbtn').onclick=showForm;
 $('#keybtn').onclick=async()=>{try{S=await api('/api/key',{key:$('#key').value,remember:$('#remember').checked});$('#key').value='';render();toast(S.key.set?S.auth.label+' 적용 완료.':'키를 지웠습니다. 이 PC의 claude 로그인을 씁니다.','good');}catch(e){toast(e.message,'err');}};
 $('#key').onkeydown=e=>{if(e.key==='Enter')$('#keybtn').click();};
 $('#verifybtn').onclick=async()=>{toast('인증 확인 중…');try{const j=await api('/api/key/verify',{key:$('#key').value});
- toast(j.message,j.ok?'good':'err');if(j.ok&&j.models.length&&!j.models.includes($('#model').value))toast(j.message+' · 단, 선택한 모델이 목록에 없습니다.','err');}catch(e){toast(e.message,'err');}};
+ toast(j.message,j.ok?'good':'err');if(j.ok&&j.models.length&&$('#model').value.startsWith('claude-')&&!j.models.includes($('#model').value))toast(j.message+' · 단, 선택한 모델이 목록에 없습니다.','err');}catch(e){toast(e.message,'err');}};
 function settingsBody(){return{model:$('#model').value,blender:$('#s_blender').value,isaac_runtime:$('#s_runtime').value,isaac_image:$('#s_image').value,
  isaaclab_root:$('#s_labroot').value,isaac_python:$('#s_ipy').value,max_budget_usd:+$('#s_budget').value||0};}
 $('#savesettings').onclick=async()=>{try{S=await api('/api/settings',{settings:settingsBody()});render();toast('설정을 저장했습니다.','good');}catch(e){toast(e.message,'err');}};

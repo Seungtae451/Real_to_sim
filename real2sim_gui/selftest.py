@@ -38,7 +38,7 @@ run = args[args.index("--add-dir") + 1]
 sid = "sess-resumed" if "--resume" in args else "sess-1"
 def out(o):
     print(json.dumps(o), flush=True)
-out({"type": "system", "subtype": "init", "session_id": sid, "model": args[args.index("--model") + 1], "tools": ["Bash", "Read"]})
+out({"type": "system", "subtype": "init", "session_id": sid, "model": args[args.index("--model") + 1] if "--model" in args else "default", "tools": ["Bash", "Read"]})
 print("stderr-like line with key " + os.environ.get("ANTHROPIC_API_KEY", "")
       + os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", ""), flush=True)
 out({"type": "assistant", "session_id": sid, "message": {"usage": {"input_tokens": 100, "output_tokens": 20},
@@ -155,7 +155,7 @@ def run():
         check(photo.exists(), "local original kept")
         args = json.loads((tmp / "args.jsonl").read_text().splitlines()[0])
         print("   agent argv:", [a if len(a) < 80 else a[:60] + "…" for a in args])
-        check(args[args.index("--model") + 1] == "claude-opus-5-5" and "--add-dir" in args
+        check("--model" not in args and "--add-dir" in args
               and "--permission-mode" in args and "--bare" in args and args[args.index("--max-budget-usd") + 1] == "30"
               and "--resume" not in args, "agent command line")
         prompt = args[args.index("-p") + 1]
@@ -204,6 +204,8 @@ def run():
         def last_run():
             lines = (tmp / "args.jsonl").read_text().splitlines()
             return json.loads(lines[-1]), json.loads((tmp / "args.jsonl.env").read_text().splitlines()[-1])
+        s, d, _ = req(port, "POST", "/api/settings", {"settings": {"model": "opus"}})
+        check(s == 200 and json.loads(d)["settings"]["model"] == "opus", "model alias saved")
         s, d, _ = req(port, "POST", "/api/key", {"key": FAKE_TOKEN})
         st = json.loads(d)
         check(s == 200 and st["auth"]["mode"] == "token" and FAKE_TOKEN not in d.decode(), "subscription token set")
@@ -211,6 +213,7 @@ def run():
         rid4 = json.loads(d)["id"]
         wait_status(port, rid4, "done")
         args, env = last_run()
+        check(args[args.index("--model") + 1] == "opus", "model alias passed as --model")
         check("--bare" not in args and args[args.index("--setting-sources") + 1] == "project,local"
               and "--strict-mcp-config" in args and env == {"ANTHROPIC_API_KEY": False, "CLAUDE_CODE_OAUTH_TOKEN": True},
               "token run: no --bare, token passed as CLAUDE_CODE_OAUTH_TOKEN")
@@ -237,6 +240,10 @@ def run():
               "login run: no key in the environment")
         os.environ.pop("ANTHROPIC_API_KEY")
         req(port, "POST", "/api/delete", {"id": rid5})
+
+        # a model name from an older version falls back to the Claude Code default
+        agent.SETTINGS_FILE.write_text(json.dumps({**agent.load_settings(), "model": "claude-old-1"}))
+        check(agent.load_settings()["model"] == "default", "unknown saved model falls back to default")
 
         # stop
         s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "SLOW", "start": True})

@@ -283,7 +283,7 @@ claude auth status      # "loggedIn": true 이면 준비 완료
 - 셸에 `ANTHROPIC_API_KEY`가 이미 있으면 그 키를 씁니다.
 - API 키로 돌릴 때는 `claude --bare`로 실행되어 이 PC의 Claude 로그인, 개인 설정·훅·플러그인·MCP 서버를 쓰지 않고 **입력한 키로만** 인증합니다.
 - **비용 상한 (USD)**: 에이전트를 한 번 실행할 때의 최대 API 비용 (`--max-budget-usd`). 0이면 제한 없음. 장면 하나는 모델과 장면 복잡도에 따라 수 달러~수십 달러가 들 수 있습니다.
-- 모델: Claude Opus 5.5(권장), Fable 5.2, Sonnet 5.5(저렴), Haiku 5.5(가장 저렴, 품질 낮음).
+- 모델: **Claude Code 기본 모델**(권장, `--model`을 넘기지 않아 로그인한 계정이나 회사 설정이 고른 모델을 씀), Opus·Fable·Sonnet·Haiku 최신(별칭), 이름 고정(`claude-opus-5-5` 등). `There is an issue with the selected model` 오류가 나면 계정이나 회사 게이트웨이가 그 모델을 제공하지 않는 것이니 **Claude Code 기본 모델**로 바꾸세요.
 
 ---
 
