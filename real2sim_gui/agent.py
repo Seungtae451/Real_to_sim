@@ -762,9 +762,79 @@ def new_upload_path(name):
     return UPLOADS / f"{uuid.uuid4().hex[:8]}_{_slug(Path(base).stem)}{Path(base).suffix.lower()}"
 
 
-def isaac_open_command(settings, usd):
-    py = settings.get("isaac_python") or ""
+def _isaac_version(py):
+    """Isaac Sim version next to a python.sh (VERSION file) or of the pip `isaacsim` package of a python."""
+    p = Path(py)
+    for f in (p.parent / "VERSION", p.parent / "_isaac_sim/VERSION"):
+        try:
+            return f.read_text("utf-8").split("-")[0].strip()
+        except OSError:
+            pass
+    for d in p.parent.parent.glob("lib/python3*/site-packages/isaacsim-*.dist-info"):
+        return d.name.split("-")[1]
+    return "?"
+
+
+def find_isaac_pythons(settings=None):
+    """Isaac Sim installs that can open a scene: [(python, label)]. A python.sh of a standalone / Omniverse-launcher
+    / Isaac Lab-linked Isaac Sim, or the python of a venv / conda env that has the pip `isaacsim` package."""
+    settings = settings or {}
+    home = Path.home()
+    cands = []
+    for env in ("ISAACSIM_PATH", "ISAAC_PATH", "ISAACSIM_ROOT"):
+        if os.environ.get(env):
+            cands.append(Path(os.environ[env]) / "python.sh")
+    if settings.get("isaaclab_root"):
+        cands.append(Path(settings["isaaclab_root"]).expanduser() / "_isaac_sim/python.sh")
+    pats = ["isaacsim/python.sh", "isaac-sim*/python.sh", "isaacsim*/python.sh", "isaac_sim*/python.sh",
+            ".local/share/ov/pkg/isaac*sim*/python.sh", "IsaacLab/_isaac_sim/python.sh", "isaaclab/_isaac_sim/python.sh",
+            "*/IsaacLab/_isaac_sim/python.sh", "Downloads/isaac*sim*/python.sh"]
+    for pat in pats:
+        cands += sorted(home.glob(pat), reverse=True)
+    for root in ("/isaac-sim", "/opt/isaac-sim", "/opt/isaacsim", "/opt/nvidia/isaac-sim", "/workspace/isaaclab/_isaac_sim"):
+        cands.append(Path(root) / "python.sh")
+    cands += sorted(Path("/opt").glob("isaac*sim*/python.sh"), reverse=True)
+    # pip installs (Isaac Sim 5.x: Python 3.11)
+    envs = []
+    for base in ("miniconda3/envs", "anaconda3/envs", "miniforge3/envs", "mambaforge/envs", ".conda/envs", "venvs",
+                 ".virtualenvs", "envs"):
+        envs += list((home / base).glob("*"))
+    envs += [home / n for n in (".venv", "venv", "env_isaaclab", "IsaacLab/env_isaaclab", "isaaclab/env_isaaclab")]
+    exe = shutil.which("isaacsim")
+    if exe:
+        envs.append(Path(exe).resolve().parent.parent)
+    for e in envs:
+        if any(e.glob("lib/python3*/site-packages/isaacsim/__init__.py")):
+            cands.append(e / "bin/python")
+    out, seen = [], set()
+    for c in cands:
+        try:
+            if not (c.is_file() and os.access(c, os.X_OK)):
+                continue
+            key = str(c.resolve())
+        except OSError:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        kind = "pip" if c.name == "python" else "python.sh"
+        out.append((str(c), f"Isaac Sim {_isaac_version(c)} ({kind}) {c.parent}"))
+    out.sort(key=lambda x: not x[1].startswith("Isaac Sim 5"))   # 5.x first
+    return out
+
+
+def isaac_python(settings):
+    """The configured Isaac Sim python, or the first one found on this PC."""
+    py = (settings.get("isaac_python") or "").strip()
+    if py:
+        return str(Path(py).expanduser())
+    found = find_isaac_pythons(settings)
+    return found[0][0] if found else ""
+
+
+def isaac_open_command(settings, usd=None):
+    py = isaac_python(settings)
     script = str(HERE / "tools/open_in_isaac.py")
     if not py:
         return None
-    return [py, script, "--usd", str(usd)]
+    return [py, script] + (["--usd", str(usd)] if usd else [])

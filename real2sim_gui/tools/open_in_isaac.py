@@ -8,11 +8,11 @@ import argparse
 import os
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--usd", required=True)
+parser.add_argument("--usd", help="scene to open; without it Isaac Sim starts with an empty stage")
 parser.add_argument("--camera", default="/World/Camera", help="viewport camera if the scene has it")
 parser.add_argument("--play", action="store_true", help="start the simulation right away")
 args = parser.parse_args()
-usd = os.path.abspath(args.usd)
+usd = os.path.abspath(args.usd) if args.usd else None
 
 from isaacsim import SimulationApp  # noqa: E402  (must come before any omni import)
 
@@ -21,7 +21,7 @@ app = SimulationApp({"headless": False, "width": 1600, "height": 900})
 import omni.usd  # noqa: E402
 
 ctx = omni.usd.get_context()
-if not ctx.open_stage(usd):
+if usd and not ctx.open_stage(usd):
     print(f"Could not open {usd}")
 for _ in range(20):
     app.update()
@@ -35,7 +35,7 @@ if stage is not None and stage.GetPrimAtPath(args.camera).IsValid():
 if args.play:
     import omni.timeline
     omni.timeline.get_timeline_interface().play()
-print(f"Opened {usd}. Press Play to start physics. Close the window to exit.")
+print(f"Opened {usd or 'an empty stage'}. Press Play to start physics. Close the window to exit.")
 while app.is_running():
     app.update()
 app.close()

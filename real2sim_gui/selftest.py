@@ -245,6 +245,31 @@ def run():
         agent.SETTINGS_FILE.write_text(json.dumps({**agent.load_settings(), "model": "claude-old-1"}))
         check(agent.load_settings()["model"] == "default", "unknown saved model falls back to default")
 
+        # Isaac Sim viewer: found on this PC without settings, opens a result
+        fake_home = tmp / "home"
+        isaac = fake_home / "isaacsim"
+        isaac.mkdir(parents=True)
+        (isaac / "VERSION").write_text("5.1.0-rc.19+release")
+        (isaac / "python.sh").write_text("#!/bin/sh\necho \"$@\" > " + str(tmp / "isaac_args.txt") + "\n")
+        (isaac / "python.sh").chmod(0o755)
+        old_home = os.environ.get("HOME")
+        os.environ["HOME"] = str(fake_home)
+        try:
+            s, d, _ = req(port, "POST", "/api/isaac/find", {})
+            j = json.loads(d)
+            check(s == 200 and j["found"] and j["found"][0][0] == str(isaac / "python.sh")
+                  and "Isaac Sim 5.1.0" in j["found"][0][1] and j["current"] == str(isaac / "python.sh"),
+                  "Isaac Sim found in a common location")
+            s, d, _ = req(port, "POST", "/api/open_isaac", {"id": rid, "rel": "output/scene.usda"})
+            time.sleep(0.5)
+            got = (tmp / "isaac_args.txt").read_text()
+            check(s == 200 and "open_in_isaac.py" in got and str(rd / "output/scene.usda") in got, "result opened in Isaac Sim")
+            s, d, _ = req(port, "POST", "/api/open_isaac", {})
+            time.sleep(0.5)
+            check(s == 200 and "--usd" not in (tmp / "isaac_args.txt").read_text(), "Isaac Sim started without a scene")
+        finally:
+            os.environ["HOME"] = old_home or ""
+
         # stop
         s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "SLOW", "start": True})
         rid2 = json.loads(d)["id"]

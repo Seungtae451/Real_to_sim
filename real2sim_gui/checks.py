@@ -96,9 +96,11 @@ def run_checks(settings):
     rec = agent.recon_env()
     out.append(item("recon", "정밀 재구성 환경 (envs/recon)", bool(rec), "있음" if rec else "없음 (정밀 모드만 필요)",
                     "bash scripts/setup.sh --full  (약 30분, conda + GPU)", "metric"))
-    ip = settings.get("isaac_python")
-    out.append(item("viewer", "결과 보기용 Isaac Sim", bool(ip) and Path(ip).expanduser().is_file(),
-                    ip or "설정에서 Isaac Sim python.sh 경로 입력", "Isaac Sim 5.1 설치 폴더의 python.sh", "optional"))
+    ip = agent.isaac_python(settings)
+    auto = "" if settings.get("isaac_python") else " (자동으로 찾음)"
+    out.append(item("viewer", "결과 보기용 Isaac Sim", bool(ip) and Path(ip).is_file(),
+                    (ip + auto) if ip else "이 PC에서 찾지 못함",
+                    "설정의 '찾기' 버튼, 또는 Isaac Sim 5.1 설치 폴더의 python.sh 경로 입력", "optional"))
     return out
 
 
