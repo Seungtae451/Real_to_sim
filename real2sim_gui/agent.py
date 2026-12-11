@@ -235,6 +235,13 @@ def auth_state(settings):
     return d
 
 
+def isolation_flags(mode):
+    """API key: --bare. Token: skip the person's user-level settings (hooks, plugins). Login: keep them, because the
+    login itself can live there (apiKeyHelper or env in ~/.claude/settings.json, e.g. a company setup), and without
+    them `claude -p` says "Not logged in" although `claude auth status` says logged in."""
+    return {"api_key": ["--bare"], "token": ["--setting-sources", "project,local"]}.get(mode, [])
+
+
 def _verify_with_claude(settings, mode, key):
     """Token or login: one tiny headless call (`claude -p`, no tools) is the only reliable check."""
     claude = find_claude(settings)
@@ -245,7 +252,7 @@ def _verify_with_claude(settings, mode, key):
         env["CLAUDE_CODE_OAUTH_TOKEN"] = key
     try:
         p = subprocess.run([claude, "-p", "Reply with the single word OK.", "--output-format", "json",
-                            "--model", "claude-haiku-5-5", "--tools", "", "--setting-sources", "project,local",
+                            "--model", "claude-haiku-5-5", "--tools", "", *isolation_flags(mode),
                             "--strict-mcp-config", "--no-session-persistence"],
                            env=env, cwd=str(ROOT), capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
         j = json.loads(p.stdout[p.stdout.find("{"):] or "{}")
@@ -614,7 +621,7 @@ class Manager:
             # API key: --bare, auth strictly by ANTHROPIC_API_KEY, none of the person's own hooks, plugins, MCP
             # servers or CLAUDE.md files leak into the run. Subscription (token / login): --bare never reads OAuth, so
             # skip the user-level settings (their hooks and plugins) and MCP servers instead.
-            iso = ["--bare"] if mode == "api_key" else ["--setting-sources", "project,local"]
+            iso = isolation_flags(mode)
             cmd = [claude, *iso, "--strict-mcp-config", "-p", prompt, "--output-format", "stream-json", "--verbose",
                    "--model", model,
                    "--permission-mode", "acceptEdits", "--allowedTools", ",".join(ALLOWED_TOOLS),

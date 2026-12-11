@@ -232,7 +232,8 @@ def run():
         rid5 = json.loads(d)["id"]
         wait_status(port, rid5, "done")
         args, env = last_run()
-        check("--bare" not in args and env == {"ANTHROPIC_API_KEY": False, "CLAUDE_CODE_OAUTH_TOKEN": False},
+        check("--bare" not in args and "--setting-sources" not in args
+              and env == {"ANTHROPIC_API_KEY": False, "CLAUDE_CODE_OAUTH_TOKEN": False},
               "login run: no key in the environment")
         os.environ.pop("ANTHROPIC_API_KEY")
         req(port, "POST", "/api/delete", {"id": rid5})
