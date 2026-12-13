@@ -230,6 +230,7 @@ class Handler(BaseHTTPRequestHandler):
                 logpath.parent.mkdir(parents=True, exist_ok=True)
                 log = open(logpath, "a")
                 env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
+                env.setdefault("OMNI_KIT_ACCEPT_EULA", "YES")   # a pip Isaac Sim would wait for a typed EULA answer
                 APP["viewers"].append(subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                                        start_new_session=True))
                 return self.reply({"ok": True, "command": " ".join(cmd)})

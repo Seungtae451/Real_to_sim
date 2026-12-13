@@ -89,6 +89,26 @@ def install_robot_spec(robot_id):
     return dst
 
 
+ISAAC51_NOTE = ("Upstream default. Robot USDs: `tools/run_isaac.sh apps/robot_build.py <spec>` with the Isaac Sim 5.1 "
+                "python named in `real2sim/.env.local` (ISAAC_RUNTIME / ISAAC_PYTHON).")
+ISAAC62_NOTE = """The person chose Isaac Sim 6.2 in the GUI (on their PC Isaac Sim 5.1's RTX renderer crashes at start
+  with the installed NVIDIA driver while 6.2 runs), so this run uses the upstream 6.2 profile. Do not switch back to 5.1,
+  do not ask for a driver change, and do not install another Isaac Sim.
+  - Isaac Sim 6.2.0.0 + Isaac Lab 3.0.0 are pip-installed in `{env}` (Python 3.12). Already set in your environment:
+    `REAL2SIM_ISAAC_PROFILE=6.2`, `REAL2SIM_SIM_RUNTIME=local`, `REAL2SIM_ISAACLAB_ROOT={env}/isaaclab`
+    (for `scripts/run_isaac_lab3.sh`), `ISAAC_RUNTIME=host`, `ISAAC_PYTHON={env}/bin/python` (for
+    `tools/run_isaac.sh`, also written to a marked block at the end of `real2sim/.env.local`; keep that block last).
+  - The GUI's Isaac Sim 6.2 patch on this checkout (patches/real2worlds2real-isaac62.patch): {patched}. With it,
+    `apps/robot_build.py` uses the 6.x URDF importer (same USD layout as 5.1; URDF capsules become a cylinder and two
+    spheres), and the simulator-version checks (`calibrated_scene_reconstruction.core.sim_profile`) require Isaac Sim
+    6.2 evidence instead of 5.1. Every other check is unchanged; never bypass one.
+  - Isaac Sim 6.x keeps the 5.x core API (`isaacsim.core.api`, `isaacsim.core.prims`, `isaacsim.core.utils`) as
+    deprecated extensions, enabled by default; the deprecation warnings are expected. If an app fails on a 6.x API
+    change, port that call to the 6.2 API with the smallest change, record it in `{run}/output/decisions.md`, and
+    keep going. Isaac Sim 6.2 ships agent guides at `{env}/lib/python3.12/site-packages/isaacsim/skills/`
+    (e.g. `isaac-sim-migration`, `urdf-mjcf-to-usd-conversion`).
+  - Not available on 6.2 here: the PhysX particle-cloth scene route and NuRec volume backgrounds (5.1 only upstream);
+    Gaussian backgrounds use `particle_field`."""
 GOALS = [("scene", "장면 전체"), ("object", "물체 하나")]
 ROUTES = [("auto", "자동"), ("quick", "빠른 (Blender 모델링 + Isaac Sim)"),
           ("metric", "정밀 (미터 단위, 로봇 배치, GPU 재구성 환경 필요)")]
@@ -101,7 +121,8 @@ ALLOWED_TOOLS = ["Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "
 DEFAULT_SETTINGS = {
     "model": "default",
     "blender": "",              # empty: auto (real2sim/third_party/blender/current/blender, then PATH)
-    "isaac_runtime": "docker",  # docker | apptainer | local
+    "isaac_profile": "auto",    # auto | 5.1 | 6.2 (auto: 6.2 when envs/isaac62 exists, else 5.1)
+    "isaac_runtime": "docker",  # docker | apptainer | local (Isaac Sim 5.1 only)
     "isaac_image": "nvcr.io/nvidia/isaac-lab:2.3.0",
     "isaaclab_root": "",
     "isaac_python": "",         # Isaac Sim python.sh (or a python with the isaacsim package) used to open results
@@ -130,6 +151,8 @@ def save_settings(new):
             v = max(0.0, min(float(v or 0), 10000.0))
         elif k == "isaac_runtime" and v not in ("docker", "apptainer", "local"):
             raise ValueError("isaac_runtime")
+        elif k == "isaac_profile" and v not in ("auto", "5.1", "6.2"):
+            raise ValueError("isaac_profile")
         elif k == "model" and v not in dict(MODELS):
             raise ValueError("model")
         else:
@@ -548,10 +571,16 @@ class Manager:
     def build_prompt(self, r, settings):
         q = r.meta["request"]
         tpl = (HERE / "prompt_template.md").read_text("utf-8")
-        runner = write_scene_runner(r.dir)
-        rt = settings["isaac_runtime"]
-        rt_detail = {"docker": f"image {settings['isaac_image']}", "apptainer": f"image {settings['isaac_image']}",
-                     "local": f"Isaac Lab at {settings['isaaclab_root'] or '(not set)'}"}[rt]
+        profile = isaac_profile(settings)
+        runner = write_scene_runner(r.dir, profile)
+        if profile == "6.2":
+            rt = "local"
+            rt_detail = (f"Isaac Sim 6.2 + Isaac Lab 3.0 pip-installed in this GUI repository's own environment "
+                         f"`{ISAAC62}`; `REAL2SIM_ISAACLAB_ROOT={ISAAC62 / 'isaaclab'}`")
+        else:
+            rt = settings["isaac_runtime"]
+            rt_detail = {"docker": f"image {settings['isaac_image']}", "apptainer": f"image {settings['isaac_image']}",
+                         "local": f"Isaac Lab at {settings['isaaclab_root'] or '(not set)'}"}[rt]
         require = []
         if q.get("metric_scale"):
             require.append("metric_scale")
@@ -564,7 +593,10 @@ class Manager:
             route=q["route"], require=", ".join(require) or "none", extra=q.get("extra") or "none",
             python=host_python() or "python3 (no .venv found: run scripts/setup.sh)",
             blender=find_blender(settings) or "NOT FOUND (run scripts/setup.sh --blender)",
-            runtime=rt, runtime_detail=rt_detail, scene_runner=runner,
+            runtime=rt, runtime_detail=rt_detail, scene_runner=runner, profile=profile,
+            isaac_note=ISAAC62_NOTE.format(env=ISAAC62, run=r.dir, patched="applied" if isaac62_patched() else
+                                           "NOT applied: run `bash scripts/setup.sh --isaac62` (BLOCKED otherwise)")
+            if profile == "6.2" else ISAAC51_NOTE,
             recon_env=recon_env() or "not installed (metric route unavailable; scripts/setup.sh --full)")
 
     def robot_text(self, rid):
@@ -599,12 +631,22 @@ class Manager:
             paths.append(str(Path(b).parent))
             env["BLENDER"] = b
         env["PATH"] = os.pathsep.join(paths + [env.get("PATH", "")])
-        env["REAL2SIM_ISAAC_PROFILE"] = "5.1"
-        env["REAL2SIM_SIM_RUNTIME"] = settings["isaac_runtime"]
-        if settings["isaac_runtime"] in ("docker", "apptainer") and settings["isaac_image"]:
-            env["REAL2SIM_ISAAC_IMAGE"] = settings["isaac_image"]
-        if settings["isaaclab_root"]:
-            env["REAL2SIM_ISAACLAB_ROOT"] = settings["isaaclab_root"]
+        profile = isaac_profile(settings)
+        env["REAL2SIM_ISAAC_PROFILE"] = profile
+        if profile == "6.2":   # this repository's envs/isaac62 for both upstream launchers
+            env["REAL2SIM_SIM_RUNTIME"] = "local"
+            env["REAL2SIM_ISAACLAB_ROOT"] = str(ISAAC62 / "isaaclab")
+            env["ISAAC_RUNTIME"] = "host"
+            env["ISAAC_PYTHON"] = str(ISAAC62 / "bin/python")
+            env["OMNI_KIT_ACCEPT_EULA"] = "YES"
+            env["ACCEPT_EULA"] = "Y"
+            env.pop("REAL2SIM_ISAAC_IMAGE", None)
+        else:
+            env["REAL2SIM_SIM_RUNTIME"] = settings["isaac_runtime"]
+            if settings["isaac_runtime"] in ("docker", "apptainer") and settings["isaac_image"]:
+                env["REAL2SIM_ISAAC_IMAGE"] = settings["isaac_image"]
+            if settings["isaaclab_root"]:
+                env["REAL2SIM_ISAACLAB_ROOT"] = settings["isaaclab_root"]
         env.setdefault("DISABLE_AUTOUPDATER", "1")
         return env
 
@@ -630,6 +672,7 @@ class Manager:
                           "and update the deliverables in the output folder:\n\n" + followup.strip())
             else:
                 prompt = self.build_prompt(r, settings)
+            sync_env_local(isaac_profile(settings))
             with open(r.dir / "prompt.md", "a", encoding="utf-8") as f:
                 f.write(f"\n\n<!-- {_now()} {'follow-up' if resume else 'start'} -->\n\n{prompt}\n")
             model = settings["model"]
@@ -739,15 +782,27 @@ def read_result(d):
         return {}
 
 
-def write_scene_runner(run_dir):
-    """Scene adapter configuration for the Isaac Sim 5.1 PhysX runner, from the upstream example with real paths."""
+# Scene-adapter capabilities that need Isaac Sim 5.1 (PhysX particle cloth: isaac_lab_scene_adapter.py refuses it on
+# Lab 3; NuRec volumes: 6.2 renders Gaussian backgrounds as particle_field).
+_ONLY_51 = {"deformable", "physx_particle_cloth", "rigid_deformable_contact", "nurec_volume"}
+
+
+def write_scene_runner(run_dir, profile="5.1"):
+    """Scene adapter configuration for the PhysX runner, from the upstream 5.1 example with real paths. Under the
+    6.2 profile the same adapter runs through the upstream Lab 3 launcher (run_isaac_lab3.sh, profile 6.2, local
+    runtime = envs/isaac62) and declares only what that runtime supports."""
     src = R2W / "real2sim/examples/scene-physx51-runner.json"
-    dst = Path(run_dir) / "work/scene-physx51-runner.json"
+    name = "scene-physx62-runner.json" if profile == "6.2" else "scene-physx51-runner.json"
+    dst = Path(run_dir) / "work" / name
     dst.parent.mkdir(parents=True, exist_ok=True)
+    launcher = "run_isaac_lab3.sh" if profile == "6.2" else "run_isaac_sim51.sh"
     try:
         cfg = json.loads(src.read_text("utf-8"))
-        cfg["argv"] = [str(R2W / "real2sim/scripts/run_isaac_sim51.sh") if a.endswith("/scripts/run_isaac_sim51.sh") else a
+        cfg["argv"] = [str(R2W / "real2sim/scripts" / launcher) if a.endswith("/scripts/run_isaac_sim51.sh") else a
                        for a in cfg.get("argv", [])]
+        if profile == "6.2":
+            caps = [c for c in cfg.get("capabilities", []) if c not in _ONLY_51]
+            cfg["capabilities"] = caps + [c for c in ("particle_field",) if c not in caps]
         _write_json(dst, cfg)
     except (OSError, ValueError):
         return str(src)
@@ -762,6 +817,63 @@ def new_upload_path(name):
     return UPLOADS / f"{uuid.uuid4().hex[:8]}_{_slug(Path(base).stem)}{Path(base).suffix.lower()}"
 
 
+ISAAC62 = ROOT / "envs/isaac62"
+ISAAC62_PATCH = ROOT / "patches/real2worlds2real-isaac62.patch"
+ENV_LOCAL = R2W / "real2sim/.env.local"
+_ENV_BEGIN = "# >>> Real_to_sim GUI: Isaac Sim 6.2 (envs/isaac62) >>>"
+_ENV_END = "# <<< Real_to_sim GUI <<<"
+
+
+def isaac62_python():
+    p = ISAAC62 / "bin/python"
+    return str(p) if p.exists() and any(ISAAC62.glob("lib/python3*/site-packages/isaacsim/__init__.py")) else ""
+
+
+def isaac_profile(settings):
+    """5.1 (upstream default: docker / apptainer / local Isaac Lab 2.3) or 6.2 (this repository's envs/isaac62)."""
+    p = settings.get("isaac_profile") or "auto"
+    if p == "auto":
+        return "6.2" if isaac62_python() else "5.1"
+    return p
+
+
+def isaac62_patched():
+    """True when patches/real2worlds2real-isaac62.patch is applied to the submodule (setup_isaac62.sh does it)."""
+    if not ISAAC62_PATCH.is_file():
+        return False
+    try:
+        return subprocess.run(["git", "-C", str(R2W), "apply", "-R", "--check", str(ISAAC62_PATCH)],
+                              capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def sync_env_local(profile):
+    """Upstream tools/run_isaac.sh reads real2sim/.env.local after the environment, so its ISAAC_PYTHON wins. Under
+    the 6.2 profile keep a marked block at its end that points at envs/isaac62; under 5.1 remove that block. Lines
+    outside the block (the person's own or an agent's) are kept."""
+    try:
+        text = ENV_LOCAL.read_text("utf-8")
+    except OSError:
+        text = ""
+    lines, skip = [], False
+    for line in text.splitlines():
+        if line.strip() == _ENV_BEGIN:
+            skip = True
+        elif line.strip() == _ENV_END:
+            skip = False
+        elif not skip:
+            lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if profile == "6.2":
+        lines += ["", _ENV_BEGIN, "ISAAC_RUNTIME=host", f"ISAAC_PYTHON={ISAAC62 / 'bin/python'}", _ENV_END]
+    new = "\n".join(lines) + "\n" if lines else ""
+    if new != text and (new or ENV_LOCAL.exists()):
+        ENV_LOCAL.parent.mkdir(parents=True, exist_ok=True)
+        ENV_LOCAL.write_text(new, "utf-8")
+
+
 def _isaac_version(py):
     """Isaac Sim version next to a python.sh (VERSION file) or of the pip `isaacsim` package of a python."""
     p = Path(py)
@@ -771,7 +883,7 @@ def _isaac_version(py):
         except OSError:
             pass
     for d in p.parent.parent.glob("lib/python3*/site-packages/isaacsim-*.dist-info"):
-        return d.name.split("-")[1]
+        return d.name[len("isaacsim-"):-len(".dist-info")]
     return "?"
 
 
@@ -780,7 +892,7 @@ def find_isaac_pythons(settings=None):
     / Isaac Lab-linked Isaac Sim, or the python of a venv / conda env that has the pip `isaacsim` package."""
     settings = settings or {}
     home = Path.home()
-    cands = []
+    cands = [ISAAC62 / "bin/python"]   # this repository's Isaac Sim 6.2 (scripts/setup.sh --isaac62)
     for env in ("ISAACSIM_PATH", "ISAAC_PATH", "ISAACSIM_ROOT"):
         if os.environ.get(env):
             cands.append(Path(os.environ[env]) / "python.sh")
@@ -794,7 +906,7 @@ def find_isaac_pythons(settings=None):
     for root in ("/isaac-sim", "/opt/isaac-sim", "/opt/isaacsim", "/opt/nvidia/isaac-sim", "/workspace/isaaclab/_isaac_sim"):
         cands.append(Path(root) / "python.sh")
     cands += sorted(Path("/opt").glob("isaac*sim*/python.sh"), reverse=True)
-    # pip installs (Isaac Sim 5.x: Python 3.11)
+    # pip installs (Isaac Sim 5.x: Python 3.11, 6.x: 3.12)
     envs = []
     for base in ("miniconda3/envs", "anaconda3/envs", "miniforge3/envs", "mambaforge/envs", ".conda/envs", "venvs",
                  ".virtualenvs", "envs"):
@@ -811,15 +923,20 @@ def find_isaac_pythons(settings=None):
         try:
             if not (c.is_file() and os.access(c, os.X_OK)):
                 continue
-            key = str(c.resolve())
+            if c.name == "python" and not any(c.parent.parent.glob("lib/python3*/site-packages/isaacsim/__init__.py")):
+                continue
+            key = str(c.parent.resolve() / c.name)   # venv pythons are symlinks to one shared interpreter
         except OSError:
             continue
         if key in seen:
             continue
         seen.add(key)
         kind = "pip" if c.name == "python" else "python.sh"
+        if c == ISAAC62 / "bin/python":
+            kind = "이 프로젝트 전용 envs/isaac62"
         out.append((str(c), f"Isaac Sim {_isaac_version(c)} ({kind}) {c.parent}"))
-    out.sort(key=lambda x: not x[1].startswith("Isaac Sim 5"))   # 5.x first
+    want = "Isaac Sim " + isaac_profile(settings)   # the selected version first (5.1's renderer may not start here)
+    out.sort(key=lambda x: (not x[1].startswith(want), not x[1].startswith("Isaac Sim 5")))
     return out
 
 

@@ -1,0 +1,14 @@
+# Isaac Lab v3.0.0 tools/wheel_builder/uv-overrides.txt (BSD-3-Clause, github.com/isaac-sim/IsaacLab), unchanged.
+# Isaac Sim 6.2 pins versions Isaac Lab 3.0 needs newer; Isaac Lab's own install uses these overrides.
+numpy>=2
+mujoco~=3.12.0
+mujoco-warp~=3.12.0
+newton[sim]==1.6.1
+newton-usd-schemas>=0.5.0
+usd-exchange==3.0.1
+usd-optimize~=1.3.1
+torch==2.11.0
+torchvision==0.26.0
+fsspec>=2026.6.0
+packaging>=20,<27
+urllib3>=2.8.0

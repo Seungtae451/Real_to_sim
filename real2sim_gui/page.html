@@ -173,7 +173,8 @@ video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-ra
   <div class="h">설정</div>
   <div class="box">
    <div class="sf"><span>Blender</span><input id="s_blender" placeholder="자동 (setup.sh --blender 설치본)" spellcheck="false"></div>
-   <div class="sf"><span>Isaac 실행 방식</span><select id="s_runtime"><option value="docker">docker (권장)</option><option value="apptainer">apptainer</option><option value="local">local (설치된 Isaac Lab)</option></select></div>
+   <div class="sf"><span>Isaac Sim 버전</span><select id="s_profile" title="6.2는 setup.sh --isaac62로 이 폴더(envs/isaac62)에만 설치한 Isaac Sim을 씁니다"><option value="auto">자동 (envs/isaac62가 있으면 6.2)</option><option value="5.1">5.1 (원본 기본)</option><option value="6.2">6.2 (이 프로젝트 전용 envs/isaac62)</option></select></div>
+   <div class="sf"><span>Isaac 실행 방식</span><select id="s_runtime" title="Isaac Sim 5.1일 때만 씁니다"><option value="docker">docker (권장)</option><option value="apptainer">apptainer</option><option value="local">local (설치된 Isaac Lab)</option></select></div>
    <div class="sf"><span>Isaac 이미지</span><input id="s_image" spellcheck="false"></div>
    <div class="sf"><span>Isaac Lab 경로</span><input id="s_labroot" placeholder="local일 때: /path/to/IsaacLab" spellcheck="false"></div>
    <div class="sf"><span>결과 보기용 Isaac Sim</span><input id="s_ipy" placeholder="비우면 자동으로 찾음 (python.sh 또는 isaacsim이 깔린 python)" spellcheck="false" list="ipylist"><datalist id="ipylist"></datalist></div>
@@ -205,7 +206,7 @@ function render(){
  $('#keystate').className=(k.set||a.ready)?'good':'err';$('#remember').checked=k.remembered;
  if(!$('#model').options.length)opts($('#model'),S.models);$('#model').value=S.settings.model;
  if(!$('#robot').options.length){opts($('#robot'),S.robots,S.robots.some(r=>r[0]==='rby1_dg5f')?'rby1_dg5f':'vega_1p_sharpa');opts($('#goal'),S.goals,'scene');opts($('#route'),S.routes,'auto');}
- const st=S.settings;$('#s_blender').value=st.blender;$('#s_runtime').value=st.isaac_runtime;$('#s_image').value=st.isaac_image;
+ const st=S.settings;$('#s_blender').value=st.blender;$('#s_profile').value=st.isaac_profile||'auto';$('#s_runtime').value=st.isaac_runtime;$('#s_image').value=st.isaac_image;
  $('#s_labroot').value=st.isaaclab_root;$('#s_ipy').value=st.isaac_python;$('#s_budget').value=st.max_budget_usd||'';
  $('#rootnote').textContent='';
  renderRuns();renderChecks();
@@ -337,7 +338,7 @@ $('#keybtn').onclick=async()=>{try{S=await api('/api/key',{key:$('#key').value,r
 $('#key').onkeydown=e=>{if(e.key==='Enter')$('#keybtn').click();};
 $('#verifybtn').onclick=async()=>{toast('인증 확인 중…');try{const j=await api('/api/key/verify',{key:$('#key').value});
  toast(j.message,j.ok?'good':'err');if(j.ok&&j.models.length&&$('#model').value.startsWith('claude-')&&!j.models.includes($('#model').value))toast(j.message+' · 단, 선택한 모델이 목록에 없습니다.','err');}catch(e){toast(e.message,'err');}};
-function settingsBody(){return{model:$('#model').value,blender:$('#s_blender').value,isaac_runtime:$('#s_runtime').value,isaac_image:$('#s_image').value,
+function settingsBody(){return{model:$('#model').value,blender:$('#s_blender').value,isaac_profile:$('#s_profile').value,isaac_runtime:$('#s_runtime').value,isaac_image:$('#s_image').value,
  isaaclab_root:$('#s_labroot').value,isaac_python:$('#s_ipy').value,max_budget_usd:+$('#s_budget').value||0};}
 $('#findisaac').onclick=async()=>{toast('Isaac Sim을 찾는 중…');try{const j=await api('/api/isaac/find',{});
  $('#ipylist').innerHTML=j.found.map(([p,l])=>`<option value="${esc(p)}">${esc(l)}</option>`).join('');

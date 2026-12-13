@@ -1,0 +1,455 @@
+diff --git a/real2sim/apps/robot_build.py b/real2sim/apps/robot_build.py
+index a87b2e0..9a84b4a 100644
+--- a/real2sim/apps/robot_build.py
++++ b/real2sim/apps/robot_build.py
+@@ -3,6 +3,8 @@ in a world and report the articulation (dofs, links, limits) as a check.
+ 
+     tools/run_isaac.sh apps/robot_build.py <spec> [<spec> ...] [--force]
+ 
++Isaac Sim 5.1 uses the URDF importer's Kit commands; Isaac Sim 6.x its Python API (import_urdf_v6), same output.
++
+ <spec> is a name under configs/robots/ (e.g. ur10e__robotiq_2f85). Specs with a ready USD (`usd`) are only checked.
+ Writes assets/robots/built/<name>/{<name>.urdf, <name>.usd, report.json} (git-ignored).
+ """
+@@ -32,6 +34,12 @@ from calibrated_scene_reconstruction.robots.urdf import assemble  # noqa: E402
+ 
+ 
+ def import_urdf(urdf: Path, usd: Path, fixed_base: bool):
++    try:  # Isaac Sim 6.x: the Kit commands below are gone, the importer is a Python API (urdf-usd-converter)
++        from isaacsim.asset.importer.urdf import URDFImporter, URDFImporterConfig  # noqa: F401
++    except ImportError:
++        URDFImporter = None
++    if URDFImporter is not None and hasattr(URDFImporter, "import_urdf"):
++        return import_urdf_v6(urdf, usd, fixed_base)
+     _, cfg = omni.kit.commands.execute("URDFCreateImportConfig")
+     cfg.merge_fixed_joints = False  # keep flange / TCP / camera links addressable
+     cfg.fix_base = fixed_base
+@@ -46,6 +54,87 @@ def import_urdf(urdf: Path, usd: Path, fixed_base: bool):
+     omni.kit.commands.execute("URDFParseAndImportFile", urdf_path=str(urdf), import_config=cfg, dest_path=str(usd))
+ 
+ 
++def split_capsules(urdf_in: Path, urdf_out: Path) -> int:
++    """Copy of the URDF for the 6.x importer, with absolute mesh paths and every <capsule radius length> (a common
++    URDF extension, e.g. RB-Y1's collisions) as a cylinder and two end spheres.
++    The 5.1 importer read capsules; the 6.x converter drops them without a collider. `length` is the cylinder part
++    (the caps add a radius at each end), as in MuJoCo and the 5.1 importer."""
++    import xml.etree.ElementTree as ET
++    from scipy.spatial.transform import Rotation
++
++    tree = ET.parse(urdf_in)
++    for mesh in tree.getroot().iter("mesh"):  # the copy lives elsewhere: relative mesh paths must stay valid
++        f = mesh.get("filename", "")
++        if f and "://" not in f and not Path(f).is_absolute():
++            mesh.set("filename", str((Path(urdf_in).parent / f).resolve()))
++    n = 0
++    for link in tree.getroot().iter("link"):
++        for tag in ("collision", "visual"):
++            for i, el in enumerate(list(link.findall(tag))):
++                cap = el.find("geometry/capsule")
++                if cap is None:
++                    continue
++                r, h = float(cap.get("radius")), float(cap.get("length", cap.get("height", 0.0)))
++                org = el.find("origin")
++                xyz = np.array([float(v) for v in (org.get("xyz", "0 0 0") if org is not None else "0 0 0").split()])
++                rpy = [float(v) for v in (org.get("rpy", "0 0 0") if org is not None else "0 0 0").split()]
++                axis = Rotation.from_euler("xyz", rpy).as_matrix()[:, 2]  # URDF rpy: fixed-axis X, Y, Z
++                at = list(link).index(el)
++                link.remove(el)
++                parts = [("body", xyz, f'<cylinder radius="{r}" length="{h}"/>'),
++                         ("cap0", xyz + axis * h / 2, f'<sphere radius="{r}"/>'),
++                         ("cap1", xyz - axis * h / 2, f'<sphere radius="{r}"/>')]
++                for k, (role, c, geom) in enumerate(parts):
++                    link.insert(at + k, ET.fromstring(
++                        f'<{tag} name="{link.get("name")}_{tag}{i}_capsule_{role}">'
++                        f'<origin xyz="{c[0]:.9g} {c[1]:.9g} {c[2]:.9g}" rpy="{rpy[0]} {rpy[1]} {rpy[2]}"/>'
++                        f'<geometry>{geom}</geometry></{tag}>'))
++                n += 1
++    tree.write(urdf_out)
++    return n
++
++
++def import_urdf_v6(urdf: Path, usd: Path, fixed_base: bool):
++    """Isaac Sim 6.x import with the same result as the 5.1 path: one flattened USD at `usd` whose default prim is
++    the articulation root (Robot() opens /World/Robot), PhysX physics, position drives, no self collision, inertia
++    from the URDF, a world-anchored root_joint (place_robot moves it) and every link and joint keeping its URDF name."""
++    from isaacsim.asset.importer.urdf import URDFImporter, URDFImporterConfig
++    from pxr import Sdf, Usd, UsdPhysics
++
++    work = usd.parent / "import6"  # the importer's package: kept, the flattened USD may point at its textures
++    shutil.rmtree(work, ignore_errors=True)
++    work.mkdir(parents=True)
++    src = work / urdf.name
++    if split_capsules(urdf, src):
++        print(f"[{urdf.stem}] capsule colliders -> cylinder + 2 spheres for the 6.x importer", flush=True)
++    cfg = URDFImporterConfig(urdf_path=str(src), usd_path=str(work / "package"), merge_fixed_joints=False,
++                             fix_base=bool(fixed_base), allow_self_collision=False, collision_from_visuals=False,
++                             joint_drive_type="force", joint_target_type="position")
++    package = Path(URDFImporter(cfg).import_urdf())
++    stage = Usd.Stage.Open(str(package))
++    root = stage.GetDefaultPrim()
++    physics = root.GetVariantSets().GetVariantSet("Physics")
++    if physics and "physx" in physics.GetVariantNames():
++        physics.SetVariantSelection("physx")  # the package leaves it unselected: no rigid bodies, joints or drives
++    stage.Export(str(usd))  # flattened, as the 5.1 importer wrote it
++    out = Usd.Stage.Open(str(usd))
++    root = out.GetDefaultPrim()
++    for p in out.Traverse():
++        if p != root and p.HasAPI(UsdPhysics.ArticulationRootAPI):  # one root, on the default prim
++            ops = p.GetMetadata("apiSchemas")
++            keep = [a for a in ops.GetAddedOrExplicitItems() if not (a.endswith("ArticulationRootAPI")
++                                                                     or a.startswith("PhysxArticulationAPI"))]
++            p.SetMetadata("apiSchemas", Sdf.TokenListOp.CreateExplicit(keep))
++        if p.GetName() == "root_joint" and p.IsA(UsdPhysics.Joint):
++            UsdPhysics.Joint(p).GetBody0Rel().ClearTargets(True)  # world side, as the 5.1 importer authored it
++    UsdPhysics.ArticulationRootAPI.Apply(root)
++    out.GetRootLayer().Save()
++    bodies = sum(p.HasAPI(UsdPhysics.RigidBodyAPI) for p in out.Traverse())
++    joints = sum(p.IsA(UsdPhysics.Joint) for p in out.Traverse())
++    if not bodies or not joints:
++        raise RuntimeError(f"Isaac Sim 6 import of {urdf} has {bodies} rigid bodies and {joints} joints; see {work}")
++
++
+ def axis_name(v):
+     i = int(np.argmax(np.abs(v)))
+     return ("+" if v[i] > 0 else "-") + "xyz"[i]
+diff --git a/real2sim/apps/scene/check_flexible_assembly.py b/real2sim/apps/scene/check_flexible_assembly.py
+index fc5aec2..528aa2b 100644
+--- a/real2sim/apps/scene/check_flexible_assembly.py
++++ b/real2sim/apps/scene/check_flexible_assembly.py
+@@ -10,6 +10,7 @@ from pathlib import Path
+ import shutil
+ import sys
+ import traceback
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ p=argparse.ArgumentParser(description=__doc__)
+ p.add_argument('--session',required=True)
+@@ -64,7 +65,7 @@ from calibrated_scene_reconstruction.sim.physics_errors import PhysicsErrors  #
+ from calibrated_scene_reconstruction.tasks.rigid.task_checks import as_numpy,rot  # noqa: E402
+ errors=PhysicsErrors(out/'native_physics_errors.json')
+ result={'pass':False,'task_approved':False,'scope':'Complete candidate isolated material/bond diagnostic; not source or task approval',
+-        'simulator':'Isaac Sim 5.1','positions_prescribed':False,'parameters':vars(a)}
++        'simulator':sim_profile.label(),'positions_prescribed':False,'parameters':vars(a)}
+ try:
+     s=Session(a.session);spec=s.scene_graph['dynamic_objects'][a.object]
+     fix={**spec['fix'],'link_physics':spec['fit']['link_physics'],'mesh':str(Path(a.mesh).resolve())}
+diff --git a/real2sim/apps/scene/task_check.py b/real2sim/apps/scene/task_check.py
+index 4b360fe..2658d16 100644
+--- a/real2sim/apps/scene/task_check.py
++++ b/real2sim/apps/scene/task_check.py
+@@ -14,6 +14,7 @@ import importlib.metadata
+ import json
+ import sys
+ from pathlib import Path
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ ap = argparse.ArgumentParser()
+ ap.add_argument("session")
+@@ -81,8 +82,8 @@ task_inputs = task_snapshot(s)
+ configure_render(mode="rt", auto_exposure=args.background != "zone")
+ mechanism_contract = declaration(s)
+ backend_version = importlib.metadata.version('isaacsim')
+-if mechanism_contract and not backend_version.startswith('5.1.'):
+-    raise ValueError('This mechanism contract requires validation in the primary Isaac Sim 5.1 backend')
++if mechanism_contract and not sim_profile.matches(backend_version):
++    raise ValueError(f'This mechanism contract requires validation in the primary {sim_profile.label()} backend')
+ if mechanism_contract:
+     parameter_constraints(mechanism_contract, {n: (o.get('fix') or {}).get('params', {})
+                                               for n, o in s.scene_graph['dynamic_objects'].items()})
+diff --git a/real2sim/src/calibrated_scene_reconstruction/core/sim_profile.py b/real2sim/src/calibrated_scene_reconstruction/core/sim_profile.py
+new file mode 100644
+index 0000000..4eda486
+--- /dev/null
++++ b/real2sim/src/calibrated_scene_reconstruction/core/sim_profile.py
+@@ -0,0 +1,27 @@
++"""The Isaac Sim release that native simulator evidence must come from.
++
++Upstream validates everything on Isaac Sim 5.1, and that stays the default. REAL2SIM_ISAAC_PROFILE=6.2 (an isolated
++Isaac Sim 6.2 environment, for machines where 5.1 does not start) makes the same checks require Isaac Sim 6.2
++instead: every check stays in place, only the simulator release it names changes.
++"""
++import os
++
++SUPPORTED = ("5.1", "6.2")
++
++
++def profile():
++    p = os.environ.get("REAL2SIM_ISAAC_PROFILE", "5.1").strip()
++    return p if p in SUPPORTED else "5.1"
++
++
++def matches(version):
++    """True for '5.1', '5.1.0.0' or 'Isaac Sim 5.1.0.0' under the 5.1 profile (likewise 6.2)."""
++    v = str(version or "").strip()
++    if v.startswith("Isaac Sim"):
++        v = v[len("Isaac Sim"):].strip()
++    p = profile()
++    return v == p or v.startswith(p + ".")
++
++
++def label():
++    return f"Isaac Sim {profile()}"
+diff --git a/real2sim/src/calibrated_scene_reconstruction/physics/process/contract.py b/real2sim/src/calibrated_scene_reconstruction/physics/process/contract.py
+index 836f967..7b28508 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/physics/process/contract.py
++++ b/real2sim/src/calibrated_scene_reconstruction/physics/process/contract.py
+@@ -8,6 +8,7 @@ from pathlib import Path
+ import uuid
+ 
+ import numpy as np
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ KINDS = {'video', 'robot_trajectory', 'camera', 'observations', 'geometry', 'model_source',
+@@ -183,8 +184,8 @@ def validate(plan, root):
+         require(name not in {'twin.depth_scale', 'twin.support_dz'},
+                 'Geometry changes require a new modeling and review round')
+     sim = plan.get('simulation', {})
+-    require(sim.get('engine') == 'isaacsim' and str(sim.get('version')) == '5.1',
+-            'Final process reproduction requires Isaac Sim 5.1')
++    require(sim.get('engine') == 'isaacsim' and str(sim.get('version')) == sim_profile.profile(),
++            f'Final process reproduction requires {sim_profile.label()}')
+     require(sim.get('purpose','validation') in {'screening','validation'},'Explicit supported simulation purpose required')
+     require(sim.get('tensor_backend','numpy') in {'numpy','torch'} and sim.get('device','cpu') in {'cpu','cuda:0'},
+             'Explicit supported native tensor backend/device required')
+diff --git a/real2sim/src/calibrated_scene_reconstruction/physics/process/plan_schema.py b/real2sim/src/calibrated_scene_reconstruction/physics/process/plan_schema.py
+index c0a6eea..75ce4e5 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/physics/process/plan_schema.py
++++ b/real2sim/src/calibrated_scene_reconstruction/physics/process/plan_schema.py
+@@ -1,4 +1,5 @@
+ """Discoverable planning interface; runtime cross-file checks live in contract."""
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def schema():
+@@ -48,7 +49,7 @@ def schema():
+                 'properties':{k:{'type':'array','minItems':2,'uniqueItems':True,
+                                  'items':{'type':'integer','minimum':0}} for k in ['fit_indices','validation_indices']}},
+             'simulation': {'type':'object','required':['engine','version','runner','dt','duration'],
+-                'properties':{'engine':{'const':'isaacsim'},'version':{'const':'5.1'},'runner':text,
++                'properties':{'engine':{'const':'isaacsim'},'version':{'const':sim_profile.profile()},'runner':text,
+                     'tensor_backend':{'enum':['numpy','torch']},'device':{'enum':['cpu','cuda:0']},
+                     'runtime':{'enum':['isaac_world','physics_only']},
+                     'purpose':{'enum':['screening','validation']},'validation_dt':positive,
+diff --git a/real2sim/src/calibrated_scene_reconstruction/physics/process/proposal.py b/real2sim/src/calibrated_scene_reconstruction/physics/process/proposal.py
+index 9217416..70d2b9d 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/physics/process/proposal.py
++++ b/real2sim/src/calibrated_scene_reconstruction/physics/process/proposal.py
+@@ -8,6 +8,7 @@ from scipy.optimize import lsq_linear,minimize
+ 
+ from .contract import digest,read,require,channel_residual
+ from .search import hard_checks_pass
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def perturbations(plan,steps,*,repeat_baseline=False):
+@@ -46,8 +47,8 @@ def linear_step(round_directory,*,trust_radius=.15,parameters=None,history_only=
+         prefix=raw[:end];result={'history':[json.loads(line) for line in prefix.splitlines()]}
+     else:
+         result=read(root/'result.json')
+-        require(result.get('engine',{}).get('name')=='isaacsim' and str(result['engine']['version']).startswith('5.1'),
+-                'Completed native Isaac Sim 5.1 trials required')
++        require(result.get('engine',{}).get('name')=='isaacsim' and sim_profile.matches(result['engine']['version']),
++                f'Completed native {sim_profile.label()} trials required')
+     active=[k for k,p in plan['parameters'].items() if p['identification']=='fit']
+     names=active if parameters is None else list(parameters)
+     require(names and len(names)==len(set(names)) and set(names)<=set(active),
+diff --git a/real2sim/src/calibrated_scene_reconstruction/physics/process/render_gate.py b/real2sim/src/calibrated_scene_reconstruction/physics/process/render_gate.py
+index f47a7f4..9e4f7d6 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/physics/process/render_gate.py
++++ b/real2sim/src/calibrated_scene_reconstruction/physics/process/render_gate.py
+@@ -3,6 +3,7 @@ from pathlib import Path
+ 
+ from . import workflow
+ from .contract import digest,read,require
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def select(recording,*,candidate=False,diagnostic=False,round_number=None):
+@@ -32,8 +33,8 @@ def select(recording,*,candidate=False,diagnostic=False,round_number=None):
+             and not (root/'execution_failure.json').exists(),
+             'Completed native execution is required; partial trials cannot be rendered as a completed round')
+     require(result.get('best') and result.get('engine',{}).get('name')=='isaacsim'
+-            and str(result['engine'].get('version','')).startswith('5.1'),
+-            'Completed native Isaac 5.1 best-candidate evidence required')
++            and sim_profile.matches(result['engine'].get('version','')),
++            f'Completed native {sim_profile.label()} best-candidate evidence required')
+     trial=root/'trials'/f"{result['best']['index']:04d}" if 'index' in result['best'] else None
+     # Never guess which native trial belongs to a result.
+     require(trial is not None and all((trial/name).is_file() for name in ['native_initial.usdc','native_states.npz','bindings.json']),
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/objects/contact_response.py b/real2sim/src/calibrated_scene_reconstruction/scene/objects/contact_response.py
+index 2f6075f..7805797 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/objects/contact_response.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/objects/contact_response.py
+@@ -9,6 +9,7 @@ import json
+ from pathlib import Path
+ 
+ import numpy as np
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def sha(path):
+@@ -43,9 +44,9 @@ def _trial(path):
+             or data.get('material_native_readback') is not True):
+         failures.append('Missing valid native control and material readback')
+     backend=data.get('backend',{})
+-    if (backend.get('name')!='isaacsim' or not str(backend.get('version','')).startswith('5.1.')
++    if (backend.get('name')!='isaacsim' or not sim_profile.matches(backend.get('version',''))
+             or backend.get('solver')!='PGS'):
+-        failures.append('Control is not the requested Isaac Sim5.1 native profile')
++        failures.append(f'Control is not the requested {sim_profile.label()} native profile')
+     rows=data.get('rows',[]);end=data.get('load_end')
+     try:
+         times=np.asarray([r['time_s'] for r in rows],float)
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_release.py b/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_release.py
+index 887a884..57579ca 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_release.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_release.py
+@@ -7,6 +7,7 @@ import numpy as np
+ from calibrated_scene_reconstruction.assets.deformable_release import modal_decay
+ from calibrated_scene_reconstruction.assets.flexure_reference import frequency
+ from .material_response import sha
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def compare(path,zero_path,parameters,*,physics_hz,iterations,minimum_material_edge_m):
+@@ -23,8 +24,8 @@ def compare(path,zero_path,parameters,*,physics_hz,iterations,minimum_material_e
+                 or data.get('native_physics_errors',{}).get('pass') is not True
+                 or data.get('damping_mode')!=mode or protocol.get('damping_mode')!=mode):
+             failures.append(label+': missing complete unforced native release')
+-        if backend.get('name')!='isaacsim' or not str(backend.get('version','')).startswith('5.1.') or backend.get('solver')!='PGS':
+-            failures.append(label+': release backend differs from Isaac5.1 PGS')
++        if backend.get('name')!='isaacsim' or not sim_profile.matches(backend.get('version','')) or backend.get('solver')!='PGS':
++            failures.append(label+f': release backend differs from {sim_profile.label()} PGS')
+         spacing=protocol.get('spacing_m')
+         if (protocol.get('physics_hz')!=physics_hz or protocol.get('position_iterations')!=iterations
+                 or not isinstance(spacing,(int,float)) or not np.isfinite(spacing) or spacing<=0
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_response.py b/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_response.py
+index 15daf32..2dc549f 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_response.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/objects/material_response.py
+@@ -8,6 +8,7 @@ import json
+ from pathlib import Path
+ 
+ import numpy as np
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+@@ -19,8 +20,8 @@ def control_result(path,parameters,*,physics_hz,iterations,minimum_material_edge
+     if (data.get('synthetic_control') is not True or data.get('positions_prescribed') is not False
+             or data.get('native_physics_errors',{}).get('pass') is not True or data.get('pass') is not True):
+         failures.append('No passing native uniaxial response control')
+-    if backend.get('name')!='isaacsim' or not str(backend.get('version','')).startswith('5.1.') or backend.get('solver')!='PGS':
+-        failures.append('Control did not use the validated Isaac5.1 native backend')
++    if backend.get('name')!='isaacsim' or not sim_profile.matches(backend.get('version','')) or backend.get('solver')!='PGS':
++        failures.append(f'Control did not use the validated {sim_profile.label()} native backend')
+     protocol=data.get('parameters',{});settings=data.get('settings',{})
+     if protocol.get('physics_hz')!=physics_hz or protocol.get('position_iterations')!=iterations:
+         failures.append('Control timestep/solver budget differs from runtime')
+@@ -70,8 +71,8 @@ def flexure_result(path,parameters,*,physics_hz,iterations,minimum_material_edge
+             or data.get('fixed_or_kinematic_nodes')!=0 or data.get('positions_written_after_reset') is not False
+             or data.get('native_physics_errors',{}).get('pass') is not True):
+         failures.append('No passing unforced native flexure control')
+-    if backend.get('name')!='isaacsim' or not str(backend.get('version','')).startswith('5.1.') or backend.get('solver')!='PGS':
+-        failures.append('Flexure control backend differs from validated Isaac5.1')
++    if backend.get('name')!='isaacsim' or not sim_profile.matches(backend.get('version','')) or backend.get('solver')!='PGS':
++        failures.append(f'Flexure control backend differs from validated {sim_profile.label()}')
+     spacing=protocol.get('spacing_m')
+     if (protocol.get('physics_hz')!=physics_hz or protocol.get('position_iterations')!=iterations
+             or not isinstance(spacing,(int,float)) or not np.isfinite(spacing) or spacing<=0
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/objects/object_understanding.py b/real2sim/src/calibrated_scene_reconstruction/scene/objects/object_understanding.py
+index 4139c0d..767475f 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/objects/object_understanding.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/objects/object_understanding.py
+@@ -8,6 +8,7 @@ import json
+ from pathlib import Path
+ 
+ import numpy as np
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ 
+@@ -68,7 +69,7 @@ def current(session, obj, round_dir, build):
+             if relative not in proof['evidence']:
+                 raise ValueError('Native report must be hash-bound evidence')
+             measured = json.loads((session.dir / relative).read_text())
+-            if (measured.get('simulator') != 'Isaac Sim 5.1' or measured.get('test_id') != test['id']
++            if (measured.get('simulator') != sim_profile.label() or measured.get('test_id') != test['id']
+                     or measured.get('candidate_sha256') != candidate
+                     or measured.get('understanding') != item or measured.get('task_actuation') is not False
+                     or measured.get('pass') is not True):
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/objects/particle_release.py b/real2sim/src/calibrated_scene_reconstruction/scene/objects/particle_release.py
+index 4cb6849..a0341ec 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/objects/particle_release.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/objects/particle_release.py
+@@ -6,6 +6,7 @@ from pathlib import Path
+ import numpy as np
+ 
+ from calibrated_scene_reconstruction.assets.deformable_release import modal_decay
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def compare(zero,material):
+@@ -23,7 +24,7 @@ def compare(zero,material):
+                 or d.get('fixed_nodes')!=0 or d.get('positions_written_after_reset') is not False
+                 or d.get('native_springs_disabled') is not True or d.get('native_spring_and_mass_readback') is not True
+                 or d.get('nonlinear_all_steps_converged') is not True
+-                or backend.get('name')!='isaacsim' or not str(backend.get('version','')).startswith('5.1.')
++                or backend.get('name')!='isaacsim' or not sim_profile.matches(backend.get('version',''))
+                 or backend.get('representation')!='particle' or backend.get('solver')!='PGS'):
+             failures.append(label+': incomplete unforced native shell control')
+         hashes=d.get('input_sha256',{})
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/objects/rigid_intrinsic.py b/real2sim/src/calibrated_scene_reconstruction/scene/objects/rigid_intrinsic.py
+index a1a4952..f028de1 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/objects/rigid_intrinsic.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/objects/rigid_intrinsic.py
+@@ -12,6 +12,7 @@ from pathlib import Path
+ import numpy as np
+ 
+ from .object_understanding import declaration, digest
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ UNITS = {
+@@ -100,8 +101,8 @@ def run(ctx, obj, part_id, test_id, output, *, native_run, seconds, settled_wind
+     if not callable(native_run):
+         raise ValueError("The composition application must supply a native assay executor")
+     version = importlib.metadata.version("isaacsim")
+-    if not version.startswith("5.1."):
+-        raise ValueError("Intrinsic qualification requires the primary Isaac Sim 5.1 backend")
++    if not sim_profile.matches(version):
++        raise ValueError(f"Intrinsic qualification requires the primary {sim_profile.label()} backend")
+     session = ctx.s
+     item = declaration(session, obj)
+     part = next((p for p in item["parts"] if p["id"] == part_id), None)
+@@ -166,7 +167,7 @@ def run(ctx, obj, part_id, test_id, output, *, native_run, seconds, settled_wind
+     raw = {str(file.relative_to(session.dir)): digest(file) for file in sorted(output.rglob("*")) if file.is_file()}
+     raw[str(request.relative_to(session.dir))] = digest(request)
+     producer = Path(__file__).resolve()
+-    report = {"version": 1, "simulator": "Isaac Sim 5.1", "simulator_version": version,
++    report = {"version": 1, "simulator": sim_profile.label(), "simulator_version": version,
+               "test_id": test_id, "candidate_sha256": candidate, "understanding": item,
+               "task_actuation": False, "pass": bool(passed), "measurements": selected,
+               "all_measurements": measured, "raw_evidence": raw,
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/twin/reviews.py b/real2sim/src/calibrated_scene_reconstruction/scene/twin/reviews.py
+index 932dd0d..ca0a619 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/twin/reviews.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/twin/reviews.py
+@@ -1,6 +1,7 @@
+ """Read-only evaluation of review records, object loops and delivery prerequisites."""
+ import json
+ import re
++from calibrated_scene_reconstruction.core import sim_profile
+ 
+ 
+ def latest_record(session, stage):
+@@ -205,7 +206,7 @@ def package_startup(session, asset, profile, input_fingerprint):
+             or proof.get('asset_sha256')!=digest(asset)
+             or proof.get('source_input_fingerprint')!=input_fingerprint
+             or proof.get('simulation_profile')!=profile
+-            or not str(proof.get('simulator','')).startswith('Isaac Sim 5.1.')
++            or not sim_profile.matches(proof.get('simulator',''))
+             or proof.get('seconds',0)<2 or proof.get('inputs_unchanged') is not True
+             or proof.get('native_handles_verified') is not True
+             or abs(proof.get('runtime_advanced_s',0)-proof.get('seconds',0))>1e-5
