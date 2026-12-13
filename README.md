@@ -15,7 +15,7 @@
 > → 책상 주변을 휴대폰으로 한 바퀴 찍어 끌어 놓고, 할 일을 한국어로 적고, **시작**을 누르면
 > Claude 에이전트가 물체·책상·방을 모델링하고 물리 검사까지 마친 `scene.usdz`를 돌려줍니다.
 
-![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-333) ![NVIDIA RTX](https://img.shields.io/badge/GPU-NVIDIA_RTX-76b900) ![Isaac Sim 5.1](https://img.shields.io/badge/Isaac_Sim-5.1-76b900) ![Claude Code](https://img.shields.io/badge/agent-Claude_Code-d97757) ![local only](https://img.shields.io/badge/GUI-127.0.0.1:7880-2ea44f)
+![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-333) ![NVIDIA RTX](https://img.shields.io/badge/GPU-NVIDIA_RTX-76b900) ![Isaac Sim 5.1 | 6.2](https://img.shields.io/badge/Isaac_Sim-5.1_%7C_6.2-76b900) ![Claude Code](https://img.shields.io/badge/agent-Claude_Code-d97757) ![local only](https://img.shields.io/badge/GUI-127.0.0.1:7880-2ea44f)
 
 ![screen](docs/screen.png)
 
@@ -87,6 +87,7 @@ bash scripts/run_gui.sh          # 브라우저에서 http://127.0.0.1:7880/ 이
 - **원격 서버**라면 내 PC에서 `ssh -N -L 7880:127.0.0.1:7880 <사용자>@<서버>` 후 `http://localhost:7880/`을 엽니다. 영상은 브라우저에 끌어 놓으면 서버로 올라갑니다.
 - **회사망**이라면 `PYPI_MIRROR=https://<미러>/.../simple`, `SSL_CERT_FILE=/path/ca.pem`을 앞에 붙여 `setup.sh`를 실행합니다.
 - **Isaac Lab 2.3을 이미 설치한 PC**는 docker 대신 GUI 설정에서 **Isaac 실행 방식 = local**과 **Isaac Lab 경로**를 넣습니다.
+- **Isaac Sim 5.1이 안 뜨는 PC**(새 드라이버에서 RTX 렌더러가 죽는 경우)는 `bash scripts/setup.sh --isaac62`로 Isaac Sim 6.2를 이 폴더(`envs/isaac62`)에만 설치해서 씁니다. 다른 Isaac Sim·Python과 섞이지 않습니다 ([매뉴얼 2.6절](docs/MANUAL.md#26-isaac-sim-62-51이-안-뜨는-pc)).
 - **정밀 모드**가 필요하면 `bash scripts/setup.sh --full` (필요한 빌드 파일은 저장소에 포함, conda 불필요, 약 10~30분, SAM 3D 가중치는 Hugging Face 승인 필요).
 
 화면이 뜨면:
@@ -110,7 +111,7 @@ bash scripts/run_gui.sh          # 브라우저에서 http://127.0.0.1:7880/ 이
 ## 지원 환경
 
 - **OS**: Linux x86_64 (Ubuntu 22.04 / 24.04 권장). Windows·macOS는 지원하지 않습니다.
-- **GPU**: NVIDIA RTX 계열 + 드라이버 (Isaac Sim 5.1 요구 사항). GPU가 없어도 GUI는 켜지지만 장면은 만들 수 없습니다.
+- **GPU**: NVIDIA RTX 계열 + 드라이버 (Isaac Sim 5.1 요구 사항, 5.1이 안 뜨면 `--isaac62`로 6.2). GPU가 없어도 GUI는 켜지지만 장면은 만들 수 없습니다.
 - **필요한 것**: `git`, `bubblewrap`, Docker + NVIDIA Container Toolkit (또는 로컬 Isaac Lab 2.3), 디스크 약 25 GB 이상
 - **네트워크**: 설치할 때, 그리고 실행 중 에이전트가 Anthropic API를 쓸 때 필요합니다.
 

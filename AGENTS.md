@@ -124,6 +124,11 @@ docker image inspect --format '{{.Id}}' nvcr.io/nvidia/isaac-lab:2.3.0 && echo "
 
 **Success:** `isaac image OK`.
 
+If Isaac Sim 5.1 crashes on this PC (e.g. its RTX renderer segfaults at start with a newer NVIDIA driver) or the person
+asks for Isaac Sim 6.2, do not pull the image and do not change the driver: run `bash scripts/setup.sh --isaac62` instead.
+It installs Isaac Sim 6.2 + Isaac Lab 3 into `envs/isaac62/` of this folder only (~20 GB; docs/MANUAL.md section 2.6).
+**Success:** `isaac62 check passed`.
+
 Do **not** run `bash scripts/setup.sh --full` (metric-route environment via scripts/setup_recon.sh, prebuilt wheels in wheels/recon, ~10-30 min, gated Hugging Face weights)
 unless the person asked for 정밀 모드 / metric reconstruction.
 

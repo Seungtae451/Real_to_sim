@@ -50,9 +50,9 @@
 
 ### 2.1 요구 사항
 
-- Linux x86_64 (Ubuntu 22.04 / 24.04 권장), NVIDIA RTX GPU와 드라이버 (Isaac Sim 5.1 요구 사항을 따름)
+- Linux x86_64 (Ubuntu 22.04 / 24.04 권장), NVIDIA RTX GPU와 드라이버 (Isaac Sim 5.1 요구 사항을 따름. 5.1이 안 뜨면 2.6절의 6.2)
 - `git`, `bubblewrap` (`sudo apt-get install -y git bubblewrap`)
-- Isaac Sim 실행: Docker + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), 또는 로컬 Isaac Lab 2.3
+- Isaac Sim 실행: Docker + [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), 또는 로컬 Isaac Lab 2.3, 또는 `--isaac62` (2.6절)
 - 디스크: 기본 약 5 GB (+ Isaac 이미지 약 20 GB, 정밀 모드 환경 수십 GB)
 
 ### 2.2 설치 명령
@@ -63,6 +63,7 @@ cd Real_to_sim
 bash scripts/setup.sh            # 기본: GUI + 호스트 환경 + Claude Code + Blender 4.5
 bash scripts/setup.sh --isaac    # Isaac Sim 5.1 / Lab 2.3 docker 이미지 (nvcr.io/nvidia/isaac-lab:2.3.0)
 bash scripts/setup.sh --full     # 정밀 모드 환경까지 (약 10~30분, 2.5절)
+bash scripts/setup.sh --isaac62  # Isaac Sim 6.2를 이 폴더(envs/isaac62)에만 설치 (5.1이 안 뜨는 PC, 2.6절)
 ```
 
 옵션: `--no-blender`, `--no-claude`. 환경 변수: `PYPI_MIRROR=...`(사내 PyPI 미러), `SSL_CERT_FILE=...`(사내 인증서), `PYTHON=/usr/bin/python3.12`, `ISAAC_IMAGE=...`.
@@ -112,6 +113,35 @@ wget https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/
 sudo dpkg -i cuda-keyring_1.1-1_all.deb
 sudo apt-get update && sudo apt-get install -y cuda-toolkit-12-8
 ```
+
+### 2.6 Isaac Sim 6.2 (5.1이 안 뜨는 PC)
+
+원본 Real2Worlds2Real은 Isaac Sim 5.1 기준입니다. 그런데 NVIDIA 드라이버가 새로우면(예: 595 계열) 5.1의 RTX 렌더러가 켜자마자 죽는 PC가 있습니다.
+그런 PC는 드라이버를 바꾸지 않고 **Isaac Sim 6.2를 이 저장소 폴더 안에만** 설치해서 씁니다.
+
+```bash
+bash scripts/setup.sh --isaac62          # 회사망: PYPI_MIRROR=https://<미러>/.../simple bash scripts/setup.sh --isaac62
+```
+
+- **어디에 설치되나**: `envs/isaac62/` 한 곳에만 들어갑니다 (Python 3.12 uv 환경, Isaac Sim 6.2.0.0 + Isaac Lab 3.0.0 pip 휠).
+  `.venv`, conda, 시스템 Python, 이미 설치된 다른 Isaac Sim·Isaac Lab, 드라이버는 건드리지 않습니다. 되돌리려면 `rm -rf envs/isaac62`.
+- **받는 곳**: PyPI(또는 `PYPI_MIRROR`)와 NVIDIA 패키지 서버 `pypi.nvidia.com`(또는 `ISAAC62_INDEX=<사내 미러>`). torch는 PyPI의 2.11.0(CUDA 13)을 쓰므로
+  `download.pytorch.org`는 필요 없습니다. 용량은 약 15~25 GB입니다.
+- **NVIDIA 서버가 막힌 회사망**: PyPI만으로 설치하고, PyPI에 없는 Kit 확장은 **이 PC에 이미 있는 Isaac Sim 6.2에서 복사**합니다 (GUI의 'Isaac Sim 찾기'와 같은 곳을 찾고,
+  못 찾으면 `ISAAC62_EXTS_FROM=/path/to/isaac-sim-6.2`로 지정). 기존 설치는 읽기만 하고 바꾸지 않습니다.
+  둘 다 없으면 Isaac Sim이 처음 켜질 때 NVIDIA 확장 서버(`ovextensionsprod.blob.core.windows.net`)에서 받으려고 합니다.
+- **원본 코드 수정**: `patches/real2worlds2real-isaac62.patch`를 서브모듈에 적용합니다.
+  - 로봇 USD 빌드(`apps/robot_build.py`)가 6.x의 새 URDF 임포터를 씁니다. 결과 USD의 구조(링크·조인트 이름, 루트 조인트, 위치 구동)는 5.1과 같게 맞춥니다.
+    RB-Y1 URDF의 캡슐 충돌체는 6.x 임포터가 읽지 못해서 원기둥 1개 + 구 2개로 바꿔 넣습니다 (모양은 같습니다).
+  - 결과 검사에서 "Isaac Sim 5.1로 돌렸는가"를 보던 부분이 선택한 버전(6.2)을 보도록 바뀝니다. 다른 검사 기준은 그대로입니다.
+  - 되돌리기: `git -C real2worlds2real apply -R ../patches/real2worlds2real-isaac62.patch`
+- **설치 끝의 점검**: Isaac Sim 6.2를 화면 없이 한 번 켜 보고(처음에는 셰이더 컴파일로 몇 분), `rby1`과 `rby1_dg5f` 로봇 USD를 6.2로 만들어 봅니다.
+  `isaac62 check passed`와 `[rby1_dg5f] dofs ...` 줄이 나오면 정상입니다. 건너뛰려면 `ISAAC62_CHECK=0`.
+- **GUI에서**: 설정의 **Isaac Sim 버전**이 **자동**이면 `envs/isaac62`가 있을 때 6.2를 씁니다. **5.1**이나 **6.2**로 고정할 수도 있습니다.
+  6.2일 때 에이전트는 원본의 6.2 프로필(`REAL2SIM_ISAAC_PROFILE=6.2`, Isaac Lab 3)로 돌고, **Isaac 실행 방식**(docker 등)은 쓰지 않습니다.
+  결과 보기용 Isaac Sim도 `envs/isaac62`를 먼저 씁니다.
+- **직접 실행**: `bash scripts/run_isaac62.sh apps/robot_build.py rby1_dg5f --force` (원본 `tools/run_isaac.sh`를 6.2 환경으로 실행).
+- **6.2에서 안 되는 것**: PhysX 입자 천(cloth) 장면 경로와 NuRec 볼륨 배경은 원본에서도 5.1 전용입니다. 가우시안 배경은 `particle_field`로 갑니다.
 
 ---
 
@@ -323,6 +353,8 @@ runs/<날짜-시간-이름>/
 ├── work/           프레임, 임시 스크립트, Isaac 실행 설정, isaac_viewer.log
 └── output/         결과 (8장)
 settings.json       GUI 설정 (git 제외)
+envs/isaac62/       Isaac Sim 6.2 + Isaac Lab 3 전용 환경 (--isaac62, git 제외, 지워도 됨)
+patches/            원본 저장소에 적용하는 수정 (real2worlds2real-isaac62.patch)
 robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby1_dg5f.py)
 ```
 
@@ -344,6 +376,10 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 | Blender 다운로드 실패 | `download.blender.org` 접속 확인 후 `bash scripts/setup.sh`, 또는 Blender 4.5를 직접 설치하고 설정에 경로 입력 |
 | bubblewrap 점검 실패 (설치는 됨) | Ubuntu 24.04는 비특권 사용자 네임스페이스가 막혀 있을 수 있습니다: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
 | Isaac docker 이미지 없음 | `bash scripts/setup.sh --isaac`. nvcr.io 로그인이 필요하면 `docker login nvcr.io` |
+| Isaac Sim 5.1이 켜지자마자 segfault (RTX 렌더러, 새 드라이버) | 드라이버를 바꾸지 않고 `bash scripts/setup.sh --isaac62`로 6.2를 이 폴더에만 설치 (2.6절). 설정의 **Isaac Sim 버전**이 자동이면 바로 6.2를 씁니다 |
+| `--isaac62` 설치 중 `pypi.nvidia.com` 접속 실패 | PyPI만으로 다시 시도하므로 그대로 두면 됩니다. 사내에 NVIDIA 패키지 미러가 있으면 `ISAAC62_INDEX=<미러> bash scripts/setup.sh --isaac62` |
+| 6.2 점검에서 `Syncing registry index failed`, `dependency solver failure` | Kit 확장이 없고 NVIDIA 확장 서버도 막힌 경우입니다. 이 PC의 Isaac Sim 6.2 폴더를 알려 주세요: `ISAAC62_EXTS_FROM=/path/to/isaac-sim-6.2 bash scripts/setup.sh --isaac62` |
+| 환경 점검에 "6.2 패치 미적용" | 서브모듈을 업데이트한 뒤입니다. `bash scripts/setup.sh --isaac62`를 다시 실행 (설치된 부분은 건너뜀) |
 | docker가 만든 파일이 root 소유 | 원본 문서의 안내대로 컨테이너 사용자 설정을 맞추거나 `sudo chown -R $USER runs real2worlds2real` |
 | `Claude Code(claude 명령)가 없습니다` | `bash scripts/setup.sh`, 또는 `curl -fsSL https://claude.ai/install.sh \| bash` 후 설정의 경로 확인 |
 | 회사망에서 패키지 설치 실패 | `PYPI_MIRROR=https://<미러>/.../simple bash scripts/setup.sh`, 인증서는 `SSL_CERT_FILE=...` |

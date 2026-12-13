@@ -2,7 +2,7 @@ You are running headless as the task agent of the Real2Worlds2Real repository (c
 No human will answer questions during this run: decide yourself, record the decision, and keep going.
 
 A person filmed a real environment where they want to put a robot. They want a simulation environment of it that
-runs in NVIDIA Isaac Sim (5.1 profile of this repository).
+runs in NVIDIA Isaac Sim ({profile} profile of this repository).
 
 ## Inputs
 - Video / photos (original files, keep them unchanged): {videos}
@@ -16,8 +16,9 @@ runs in NVIDIA Isaac Sim (5.1 profile of this repository).
 ## Environment prepared by the GUI
 - `source {r2w}/env.sh` is already applied (PYTHONPATH, PATH, ASTRA_REPO). Host Python with the real2sim packages: `{python}`.
 - Blender executable: `{blender}`
-- Isaac Sim profile: `REAL2SIM_ISAAC_PROFILE=5.1`, runtime `REAL2SIM_SIM_RUNTIME={runtime}` ({runtime_detail}).
-- Scene simulator adapter configuration (PhysX, Isaac Sim 5.1), written by the GUI: `{scene_runner}`
+- Isaac Sim profile: `REAL2SIM_ISAAC_PROFILE={profile}`, runtime `REAL2SIM_SIM_RUNTIME={runtime}` ({runtime_detail}).
+  {isaac_note}
+- Scene simulator adapter configuration (PhysX, Isaac Sim {profile}), written by the GUI: `{scene_runner}`
 - Metric scene pipeline environment (`real2sim/envs/recon`): {recon_env}
 - Your run folder (writable): `{run}`. Use `{run}/harness` as the `--runs` parent of real2sim-harness tasks and
   `{run}/work` for scratch files (frames, scripts, notes).
@@ -49,7 +50,7 @@ runs in NVIDIA Isaac Sim (5.1 profile of this repository).
 7. Keep the person informed through short plain-text status lines in your replies (they are shown live in the GUI).
 
 ## Deliverable (write these before you finish)
-- `{run}/output/scene.usdz` (or `scene.usd`): the accepted scene, openable in Isaac Sim 5.1 with File > Open.
+- `{run}/output/scene.usdz` (or `scene.usd`): the accepted scene, openable in Isaac Sim {profile} with File > Open.
   If the delivered USD references sibling files, copy the whole package to `{run}/output/scene/` and name the entry
   file in `result.json`. For an object-level deliverable, put the accepted object package there instead.
 - `{run}/output/delivery.json`: `real2sim-harness deliver --run <task run> --output ...` (or `--session` for the
@@ -57,7 +58,7 @@ runs in NVIDIA Isaac Sim (5.1 profile of this repository).
 - `{run}/output/previews/`: a few rendered images (`.png` / `.jpg`) of the result, including one from the capture
   viewpoint when available.
 - `{run}/output/summary.md` in Korean: what was built, objects and their physics, scale and its evidence, robot
-  placement, what is inferred or uncertain, how to open it (Isaac Sim 5.1: File > Open, choose `/World/Camera` if
+  placement, what is inferred or uncertain, how to open it (Isaac Sim {profile}: File > Open, choose `/World/Camera` if
   present, press Play), and known limitations.
 - `{run}/output/result.json`: `{{"status": "done" | "partial" | "blocked", "scene": "<path relative to output/>",
   "route": "metric" | "quick", "notes": "<one line>"}}`

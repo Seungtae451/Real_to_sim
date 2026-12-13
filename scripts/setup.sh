@@ -5,8 +5,9 @@
 #   bash scripts/setup.sh            # GUI + Real2Worlds2Real host environment + Claude Code + Blender 4.5
 #   bash scripts/setup.sh --isaac    # ... and pull the Isaac Sim 5.1 / Isaac Lab 2.3 docker image (~20 GB)
 #   bash scripts/setup.sh --full     # ... and the GPU metric-reconstruction environment (envs/recon, ~10-30 min, see scripts/setup_recon.sh)
+#   bash scripts/setup.sh --isaac62  # ... and Isaac Sim 6.2 + Isaac Lab 3 in envs/isaac62 only (pip, ~20 GB, see scripts/setup_isaac62.sh)
 #
-# Options (combine freely): --no-blender  --no-claude  --isaac  --full
+# Options (combine freely): --no-blender  --no-claude  --isaac  --full  --isaac62
 # Environment:  PYPI_MIRROR=https://<mirror>/.../simple   SSL_CERT_FILE=/path/ca.pem   PYTHON=/usr/bin/python3.12
 #               ISAAC_IMAGE=nvcr.io/nvidia/isaac-lab:2.3.0
 # The GUI itself uses only the Python standard library. The Real2Worlds2Real packages (opencv, PyAV, usd-core, scipy)
@@ -19,15 +20,16 @@ say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31m%s\033[0m\n' "$*"; exit 1; }
 
-DO_BLENDER=1; DO_CLAUDE=1; DO_ISAAC=0; DO_FULL=0
+DO_BLENDER=1; DO_CLAUDE=1; DO_ISAAC=0; DO_FULL=0; DO_ISAAC62=0
 for a in "$@"; do
   case "$a" in
     --no-blender) DO_BLENDER=0 ;;
     --no-claude) DO_CLAUDE=0 ;;
     --blender) DO_BLENDER=1 ;;
     --isaac) DO_ISAAC=1 ;;
-    --full) DO_FULL=1; DO_ISAAC=1 ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    --full) DO_FULL=1; [ "$DO_ISAAC62" = 1 ] || DO_ISAAC=1 ;;
+    --isaac62) DO_ISAAC62=1; DO_ISAAC=0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) die "Unknown option: $a (see --help)" ;;
   esac
 done
@@ -147,12 +149,20 @@ if [ "$DO_ISAAC" = 1 ]; then
   else
     warn "docker not found. Install Docker + NVIDIA Container Toolkit, or install Isaac Lab 2.3 locally and choose 'local' in the GUI."
   fi
+elif [ "$DO_ISAAC62" = 1 ]; then
+  echo "Skipped: this setup installs Isaac Sim 6.2 into envs/isaac62 instead (next step)."
 else
   if command -v docker >/dev/null && docker image inspect "$IMG" >/dev/null 2>&1; then
     echo "ok  $IMG"
   else
     echo "Not pulled. The GUI's agent runs physics in Isaac Sim 5.1: bash scripts/setup.sh --isaac  (or set a local Isaac Lab in the GUI)."
+    [ -x envs/isaac62/bin/python ] && echo "ok  Isaac Sim 6.2 in envs/isaac62 (used instead of 5.1 when 설정 > Isaac Sim 버전 is 자동 or 6.2)"
   fi
+fi
+
+if [ "$DO_ISAAC62" = 1 ]; then
+  say "Isaac Sim 6.2 / Isaac Lab 3 in envs/isaac62 (this folder only; see scripts/setup_isaac62.sh)"
+  bash scripts/setup_isaac62.sh || warn "Isaac Sim 6.2 setup failed (log above). The GUI can still use Isaac Sim 5.1."
 fi
 
 if [ "$DO_FULL" = 1 ]; then

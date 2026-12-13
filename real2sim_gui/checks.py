@@ -74,7 +74,14 @@ def run_checks(settings):
     else:
         out.append(item("gpu", "NVIDIA GPU", False, "nvidia-smi 없음", "NVIDIA 드라이버 설치 (RTX 계열 권장)", "quick"))
     rt = settings["isaac_runtime"]
-    if rt == "docker":
+    if agent.isaac_profile(settings) == "6.2":
+        py = agent.isaac62_python()
+        patched = bool(py) and agent.isaac62_patched()
+        detail = (f"{agent.ISAAC62} (Isaac Sim {agent._isaac_version(py)})" + ("" if patched else ", 6.2 패치 미적용")
+                  if py else "envs/isaac62 없음")
+        out.append(item("isaac", "Isaac Sim 6.2 / Lab 3 (이 프로젝트 전용 envs/isaac62)", patched, detail,
+                        "bash scripts/setup.sh --isaac62", "quick"))
+    elif rt == "docker":
         if shutil.which("docker"):
             code, txt = _run(["docker", "image", "inspect", "--format", "{{.Id}}", settings["isaac_image"]])
             out.append(item("isaac", "Isaac Sim 5.1 / Lab 2.3 (docker)", code == 0,
@@ -100,7 +107,7 @@ def run_checks(settings):
     auto = "" if settings.get("isaac_python") else " (자동으로 찾음)"
     out.append(item("viewer", "결과 보기용 Isaac Sim", bool(ip) and Path(ip).is_file(),
                     (ip + auto) if ip else "이 PC에서 찾지 못함",
-                    "설정의 '찾기' 버튼, 또는 Isaac Sim 5.1 설치 폴더의 python.sh 경로 입력", "optional"))
+                    "설정의 '찾기' 버튼, 또는 Isaac Sim 설치 폴더의 python.sh 경로 입력", "optional"))
     return out
 
 

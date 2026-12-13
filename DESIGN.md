@@ -39,7 +39,22 @@ Image_Augmentation_GUI, Supermimic_GUI).
   `R2S_BUILD_CUDA=1` fall back to source builds with an installed CUDA 12.8 toolkit (or conda when allowed).
 - Result viewer: `find_isaac_pythons()` looks for Isaac Sim python.sh in common install places (standalone, Omniverse
   launcher, /isaac-sim, /opt, Isaac Lab `_isaac_sim`, ISAACSIM_PATH) and for pip `isaacsim` in conda / venv envs; the
-  setting wins, else the first 5.x found. `/api/isaac/find` lists them; `/api/open_isaac` without a run starts it empty.
+  setting wins, else the first found of the selected Isaac Sim version (envs/isaac62 first under 6.2).
+  `/api/isaac/find` lists them; `/api/open_isaac` without a run starts it empty.
+- Isaac Sim 6.2 profile (`isaac_profile`: auto | 5.1 | 6.2; auto = 6.2 when envs/isaac62 exists). For PCs where
+  5.1's RTX renderer crashes with a newer driver. `scripts/setup_isaac62.sh` (`setup.sh --isaac62`) builds a
+  repository-local uv env envs/isaac62 (Python 3.12, isaacsim[all,extscache]==6.2.0.0 + isaaclab==3.0.0 with Isaac
+  Lab's uv overrides, vendored in wheels/isaac62; PyPI-only fallback drops the NVIDIA-only opencv build and the Kit
+  extension caches), a stand-in `isaaclab.sh -p` for upstream `run_isaac_lab3.sh` (local runtime), and applies
+  patches/real2worlds2real-isaac62.patch: `apps/robot_build.py` imports URDFs with the 6.x `URDFImporter` (Physics
+  variant physx, flattened to the 5.1 layout: articulation root on the default prim, world-anchored root_joint;
+  URDF capsules become cylinder + 2 spheres since urdf-usd-converter drops them) and the hardcoded '5.1' simulator
+  checks go through `core/sim_profile.py` (REAL2SIM_ISAAC_PROFILE). Not changed: contact_report_compat (tied to the
+  inspected 5.1 PhysX source), particle cloth / NuRec routes (5.1 only upstream). The agent gets
+  REAL2SIM_ISAAC_PROFILE=6.2, REAL2SIM_SIM_RUNTIME=local, REAL2SIM_ISAACLAB_ROOT, ISAAC_RUNTIME=host, ISAAC_PYTHON, and
+  a marked block at the end of real2sim/.env.local (tools/run_isaac.sh sources it after the environment).
+  Isaac Sim 6.2 still ships isaacsim.core.api / prims / utils (extsDeprecated, enabled by the base app), so the
+  upstream apps' 5.x API calls keep working.
 - Prompt (`prompt_template.md`): read AGENTS.md → use-real2sim; inspect frames first; route metric (twin-capture,
   needs envs/recon) or quick (`task init --scene --scene-runner`); never ask, record decisions; never fake acceptance;
   no sudo; on missing prerequisites write BLOCKED.md (Korean) and stop; fixed deliverables in output/ (scene.usdz,
@@ -53,7 +68,8 @@ Image_Augmentation_GUI, Supermimic_GUI).
 - `scripts/setup.sh`: submodule → uv (vendored wheel, as in Image_Augmentation_GUI) → Python 3.12 `.venv` → upstream
   host packages (`real2sim[vision,video,simulation,scene,fitting,dev]` editable, policy_development, end_to_end) →
   Claude Code (official installer, npm fallback) → Blender 4.5 (upstream `setup_blender.sh`) → `--isaac` docker pull
-  `nvcr.io/nvidia/isaac-lab:2.3.0` → `--full` upstream `setup_env.sh` (metric GPU env) → checks → selftest.
+  `nvcr.io/nvidia/isaac-lab:2.3.0` → `--isaac62` envs/isaac62 → `--full` upstream `setup_env.sh` (metric GPU env) → checks
+  → selftest.
 - Unlike Image_Augmentation_GUI, upstream deps are not vendored: they are many, platform-specific, and come with
   Isaac/Blender downloads that need the network anyway. The GUI itself is stdlib only.
 

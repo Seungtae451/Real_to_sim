@@ -1,7 +1,8 @@
 """End-to-end test of the GUI with a fake `claude` agent (no API key, no GPU, no network). `setup.sh` runs it.
 
 Covers: upload / path add, run creation, the agent command line, stream-json parsing, API-key redaction, outputs,
-follow-up with --resume, subscription token and claude-login auth, stop, Range requests and the request guards.
+follow-up with --resume, subscription token and claude-login auth, the Isaac Sim 5.1 / 6.2 profiles, stop, Range
+requests and the request guards.
 """
 import http.client
 import json
@@ -95,6 +96,7 @@ def run():
         # isolate every path the app writes
         agent.RUNS, agent.UPLOADS = tmp / "runs", tmp / "runs/_uploads"
         agent.SETTINGS_FILE, agent.KEY_FILE = tmp / "settings.json", tmp / "cfg/anthropic_key"
+        agent.ISAAC62, agent.ENV_LOCAL = tmp / "envs/isaac62", tmp / "real2sim/.env.local"   # not this PC's
         fake = tmp / "bin/claude"
         fake.parent.mkdir()
         fake.write_text(FAKE_CLAUDE.replace("#!/usr/bin/env python3", "#!" + sys.executable))
@@ -269,6 +271,54 @@ def run():
             check(s == 200 and "--usd" not in (tmp / "isaac_args.txt").read_text(), "Isaac Sim started without a scene")
         finally:
             os.environ["HOME"] = old_home or ""
+
+        # Isaac Sim 6.2 in the project's own envs/isaac62: auto profile, agent environment, prompt, scene runner,
+        # .env.local block, viewer order
+        check(agent.isaac_profile(agent.load_settings()) == "5.1", "auto profile is 5.1 without envs/isaac62")
+        site = agent.ISAAC62 / "lib/python3.12/site-packages"
+        (site / "isaacsim").mkdir(parents=True)
+        (site / "isaacsim/__init__.py").write_text("")
+        (site / "isaacsim-6.2.0.0.dist-info").mkdir()
+        (agent.ISAAC62 / "bin").mkdir()
+        (agent.ISAAC62 / "bin/python").write_text("#!/bin/sh\n")
+        (agent.ISAAC62 / "bin/python").chmod(0o755)
+        st = agent.load_settings()
+        check(agent.isaac_profile(st) == "6.2", "auto profile is 6.2 with envs/isaac62")
+        env = gui.APP["mgr"].agent_env(st)
+        check(env["REAL2SIM_ISAAC_PROFILE"] == "6.2" and env["REAL2SIM_SIM_RUNTIME"] == "local"
+              and env["REAL2SIM_ISAACLAB_ROOT"] == str(agent.ISAAC62 / "isaaclab")
+              and env["ISAAC_PYTHON"] == str(agent.ISAAC62 / "bin/python") and env["ISAAC_RUNTIME"] == "host",
+              "6.2 agent environment points both launchers at envs/isaac62")
+        prompt = gui.APP["mgr"].build_prompt(gui.APP["mgr"].get(rid), st)
+        runner = json.loads(next((agent.RUNS / rid / "work").glob("scene-physx62-runner.json")).read_text())
+        check("REAL2SIM_ISAAC_PROFILE=6.2" in prompt and "isaac-sim-migration" in prompt and "5.1 profile" not in prompt
+              and runner["argv"][0].endswith("/real2sim/scripts/run_isaac_lab3.sh")
+              and "physx_particle_cloth" not in runner["capabilities"] and "particle_field" in runner["capabilities"],
+              "6.2 prompt and scene runner")
+        agent.ENV_LOCAL.parent.mkdir(parents=True)
+        agent.ENV_LOCAL.write_text("SCENE_RECONSTRUCTION_X=1\nISAAC_PYTHON=/old/isaac51/python.sh\n")
+        agent.sync_env_local("6.2")
+        agent.sync_env_local("6.2")
+        txt = agent.ENV_LOCAL.read_text()
+        check(txt.count("ISAAC_PYTHON=") == 2 and txt.rstrip().endswith("# <<< Real_to_sim GUI <<<")
+              and txt.index("/old/isaac51") < txt.index(str(agent.ISAAC62)) and "SCENE_RECONSTRUCTION_X=1" in txt,
+              ".env.local: one 6.2 block at the end, own lines kept")
+        agent.sync_env_local("5.1")
+        check(agent.ENV_LOCAL.read_text() == "SCENE_RECONSTRUCTION_X=1\nISAAC_PYTHON=/old/isaac51/python.sh\n",
+              ".env.local: block removed under 5.1")
+        old_home = os.environ.get("HOME")
+        os.environ["HOME"] = str(fake_home)
+        try:
+            found = agent.find_isaac_pythons(st)
+            check(found[0][0] == str(agent.ISAAC62 / "bin/python") and "Isaac Sim 6.2.0.0 (" in found[0][1]
+                  and agent.isaac_python(st) == found[0][0], "viewer prefers the 6.2 environment under 6.2")
+            agent.save_settings({"isaac_profile": "5.1"})
+            check(agent.find_isaac_pythons(agent.load_settings())[0][0] == str(isaac / "python.sh"),
+                  "viewer prefers 5.1 under the 5.1 profile")
+        finally:
+            os.environ["HOME"] = old_home or ""
+        agent.save_settings({"isaac_profile": "auto"})
+        shutil.rmtree(agent.ISAAC62)
 
         # stop
         s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "SLOW", "start": True})
