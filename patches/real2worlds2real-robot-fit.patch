@@ -1,0 +1,33 @@
+diff --git a/real2sim/src/calibrated_scene_reconstruction/robots/articulated_model.py b/real2sim/src/calibrated_scene_reconstruction/robots/articulated_model.py
+index 1c2d6e8..cd33d17 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/robots/articulated_model.py
++++ b/real2sim/src/calibrated_scene_reconstruction/robots/articulated_model.py
+@@ -182,6 +182,10 @@ def from_usd(path, points_per_link=800):
+     for prim in Usd.PrimRange(stage.GetDefaultPrim(), Usd.TraverseInstanceProxies()):
+         if not prim.IsA(UsdGeom.Mesh) or 'collision' in str(prim.GetPath()).lower():
+             continue
++        # Isaac Sim 6.x's URDF importer keeps colliders beside the visuals (<link>_c, purpose guide), not in a
++        # 'collisions' scope: only renderable geometry is the robot's visible surface.
++        if UsdGeom.Imageable(prim).ComputePurpose() in (UsdGeom.Tokens.guide, UsdGeom.Tokens.proxy):
++            continue
+         if UsdGeom.Imageable(prim).ComputeVisibility() == UsdGeom.Tokens.invisible:
+             continue
+         parent = prim.GetParent()
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/capture/visual_robot_fit.py b/real2sim/src/calibrated_scene_reconstruction/scene/capture/visual_robot_fit.py
+index 18acc84..2d8410d 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/capture/visual_robot_fit.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/capture/visual_robot_fit.py
+@@ -29,8 +29,11 @@ class Settings:
+     max_scale_spread: float = .05
+     visible_link_fraction: float = .75
+     min_link_extent_m: float = .06
+-    exclude_links: tuple = ('hand|index|middle|ring|pinky|thumb',)
+-    exclude_joints: tuple = ('index|middle|ring|pinky|thumb',)
++    # Fingers stay unestimated. Besides anatomical names: gripper fingers (RB-Y1 gripper_finger_*, ee_finger_*) and
++    # Tesollo DG-5F joints/links, numbered rj_dg_<finger>_<n> / rl_dg_* (palm, base and mount are hand parts too).
++    # Wheel spin (continuous, unlimited) does not change the silhouette: not estimated either.
++    exclude_links: tuple = ('hand|index|middle|ring|pinky|thumb|finger|gripper|_dg_',)
++    exclude_joints: tuple = ('index|middle|ring|pinky|thumb|finger|gripper|_dg_|wheel',)
+ 
+ 
+ def rotation(yaw):

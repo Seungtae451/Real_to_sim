@@ -362,7 +362,7 @@ runs/<날짜-시간-이름>/
 └── output/         결과 (8장)
 settings.json       GUI 설정 (git 제외)
 envs/isaac62/       Isaac Sim 6.2 + Isaac Lab 3 전용 환경 (--isaac62, git 제외, 지워도 됨)
-patches/            원본 저장소에 적용하는 수정 (real2worlds2real-moge.patch, real2worlds2real-isaac62.patch)
+patches/            원본 저장소에 적용하는 수정 (real2worlds2real-moge.patch, -robot-fit.patch, -isaac62.patch)
 robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby1_dg5f.py)
 ```
 
