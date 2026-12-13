@@ -190,4 +190,11 @@ else
 fi
 .venv/bin/python real2sim_gui/real2sim_gui.py --selftest
 
-say "Done. Start the GUI with:  bash scripts/run_gui.sh"
+ROUTE=quick
+{ [ "$DO_FULL" = 1 ] || [ -x "$R2W/real2sim/envs/recon/bin/python" ]; } && ROUTE=metric
+say "작업 실행 전 점검 ($([ "$ROUTE" = metric ] && echo 정밀 모드 || echo 빠른 모드) 기준; 언제든 다시: bash scripts/check.sh)"
+if bash scripts/check.sh --route "$ROUTE"; then
+  say "Done. Start the GUI with:  bash scripts/run_gui.sh"
+else
+  say "Installed, but the items listed above are still missing. Fix them, then check again: bash scripts/check.sh"
+fi

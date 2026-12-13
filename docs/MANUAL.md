@@ -70,6 +70,14 @@ bash scripts/setup.sh --isaac62  # Isaac Sim 6.2를 이 폴더(envs/isaac62)에�
 
 `setup.sh`는 여러 번 실행해도 됩니다. 마지막에 자체 테스트가 돌고 `selftest passed`가 나오면 GUI는 정상입니다.
 
+그다음 **작업 실행 전 점검**이 돌아서, 작업에 필요한 것 중 빠진 것과 해결 명령을 번호 목록으로 보여 줍니다. Claude 인증, Blender, bubblewrap, GPU, Isaac Sim(5.1 또는 6.2와 6.2 시작 확인), 정밀 모드 패키지와 가중치(MoGe-2, SAM 3, SAM 3D), 미리 빌드된 로봇 USD를 확인합니다. 정밀 모드 환경이 있으면 정밀 모드 기준, 없으면 빠른 모드 기준으로 셉니다. 언제든 따로 실행할 수 있습니다.
+
+```bash
+bash scripts/check.sh                 # 정밀 모드 기준 (부족한 것이 있으면 종료 코드 1)
+bash scripts/check.sh --route quick   # 빠른 모드 기준
+bash scripts/check.sh --fast          # 정밀 모드 패키지 import 검사 생략 (빠름)
+```
+
 ### 2.3 Isaac Sim을 이미 설치한 경우
 
 docker 대신 GUI 오른쪽 **설정**에서 **Isaac 실행 방식 = local (설치된 Isaac Lab)**, **Isaac Lab 경로**(`isaaclab.sh`가 있는 폴더)를 넣고 **설정 저장**.
