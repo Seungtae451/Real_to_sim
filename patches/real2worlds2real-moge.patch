@@ -1,0 +1,128 @@
+diff --git a/real2sim/src/calibrated_scene_reconstruction/core/perception/moge.py b/real2sim/src/calibrated_scene_reconstruction/core/perception/moge.py
+index 08cb82b..6860569 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/core/perception/moge.py
++++ b/real2sim/src/calibrated_scene_reconstruction/core/perception/moge.py
+@@ -1,6 +1,23 @@
+ """MoGe model loading and inference input/output adaptation."""
++import os
++from pathlib import Path
++
+ from calibrated_scene_reconstruction.core.gpu import share
+ 
++# MoGe-2 moved from Ruicheng/moge-2-vitl-normal (now a README only) to microsoft/moge-2-vitl-normal.
++MOGE_REPO = "microsoft/moge-2-vitl-normal"
++MOGE_LOCAL = Path(__file__).resolve().parents[4] / "checkpoints" / "moge-2-vitl-normal" / "model.pt"
++
++
++def moge_source():
++    """What MoGeModel.from_pretrained loads: REAL2SIM_MOGE_MODEL (a model.pt path or a Hugging Face repo id), else
++    checkpoints/moge-2-vitl-normal/model.pt under real2sim when it exists, else the Hugging Face repo."""
++    override = os.environ.get("REAL2SIM_MOGE_MODEL", "").strip()
++    if override:
++        return override
++    return str(MOGE_LOCAL) if MOGE_LOCAL.is_file() else MOGE_REPO
++
++
+ def run_moge(img, device, fov_x=None):
+     """`fov_x`: the horizontal field of view in degrees when it is known (configs/<name>/camera.json, calibrated_scene_reconstruction.calib);
+     else MoGe-2 guesses it from the image."""
+@@ -8,7 +25,7 @@ def run_moge(img, device, fov_x=None):
+     from moge.model.v2 import MoGeModel
+ 
+     share()
+-    model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to(device).eval()
++    model = MoGeModel.from_pretrained(moge_source()).to(device).eval()
+     x = torch.tensor(img / 255.0, dtype=torch.float32, device=device).permute(2, 0, 1)
+     with torch.no_grad():
+         out = model.infer(x, fov_x=fov_x, use_fp16=device == "cuda")  # half precision: CUDA only
+@@ -21,4 +38,4 @@ def run_moge(img, device, fov_x=None):
+ def load_moge(device="cuda"):
+     from moge.model.v2 import MoGeModel
+ 
+-    return MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to(device).eval()
++    return MoGeModel.from_pretrained(moge_source()).to(device).eval()
+diff --git a/real2sim/src/calibrated_scene_reconstruction/physics/replay/tabletop.py b/real2sim/src/calibrated_scene_reconstruction/physics/replay/tabletop.py
+index 11750fb..5b50658 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/physics/replay/tabletop.py
++++ b/real2sim/src/calibrated_scene_reconstruction/physics/replay/tabletop.py
+@@ -183,6 +183,7 @@ def perceive(rec, device="cuda"):
+     """GPU half: first frame, SAM 3 mask of the support (largest instance) and the MoGe-2 point map (camera frame)."""
+     import torch
+     from moge.model.v2 import MoGeModel
++    from calibrated_scene_reconstruction.core.perception.moge import moge_source
+ 
+     from .observe import Sam3
+ 
+@@ -194,7 +195,7 @@ def perceive(rec, device="cuda"):
+         raise RuntimeError("SAM 3 found no support surface; set meta.twin.support")
+     support = max(c, key=lambda d: d["mask"].sum())["mask"]
+     fov_x = float(np.degrees(2 * np.arctan(rgb.shape[1] / 2 / rec.K[0, 0])))
+-    model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to(device).eval()
++    model = MoGeModel.from_pretrained(moge_source()).to(device).eval()
+     x = torch.tensor(rgb / 255.0, dtype=torch.float32, device=device).permute(2, 0, 1)
+     with torch.no_grad():
+         out = model.infer(x, fov_x=fov_x)
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/background/panorama.py b/real2sim/src/calibrated_scene_reconstruction/scene/background/panorama.py
+index e8ff171..79b5fc0 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/background/panorama.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/background/panorama.py
+@@ -177,11 +177,12 @@ class Judge:
+ 
+     def __init__(self):
+         from moge.model.v2 import MoGeModel
++        from calibrated_scene_reconstruction.core.perception.moge import moge_source
+         from transformers import Sam3Model, Sam3Processor
+ 
+         self.sam = Sam3Model.from_pretrained("facebook/sam3").to("cuda").eval()
+         self.proc = Sam3Processor.from_pretrained("facebook/sam3")
+-        self.moge = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to("cuda").eval()
++        self.moge = MoGeModel.from_pretrained(moge_source()).to("cuda").eval()
+ 
+     def segment(self, pil, prompts, shape):
+         m = np.zeros(shape, bool)
+@@ -347,8 +348,9 @@ def depths(s, views, masks):
+     measured per view: up-facing points outside every object mask, their lowest layer (table tops and seats face up
+     too); it only weakly informs the joint solve."""
+     from moge.model.v2 import MoGeModel
++    from calibrated_scene_reconstruction.core.perception.moge import moge_source
+ 
+-    model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to("cuda").eval()
++    model = MoGeModel.from_pretrained(moge_source()).to("cuda").eval()
+     h_cam = float(np.asarray(s.world_frame()[2])[2, 3])
+     res = {}
+     for name, (img, kv, R) in views.items():
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/background/wall_completion.py b/real2sim/src/calibrated_scene_reconstruction/scene/background/wall_completion.py
+index f79fa0e..4c6ad78 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/background/wall_completion.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/background/wall_completion.py
+@@ -233,9 +233,10 @@ def main():
+     args = ap.parse_args()
+     s = Session(args.session)
+     from moge.model.v2 import MoGeModel
++    from calibrated_scene_reconstruction.core.perception.moge import moge_source
+ 
+     painter, judge = Painter(args.model), Judge()
+-    moge = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to("cuda").eval()
++    moge = MoGeModel.from_pretrained(moge_source()).to("cuda").eval()
+     for tag in [t for t in args.tags.split(",") if t] or tags(s):
+         run_tag(s, tag, args, painter, judge, moge)
+ 
+diff --git a/real2sim/src/calibrated_scene_reconstruction/scene/capture/posed_frames.py b/real2sim/src/calibrated_scene_reconstruction/scene/capture/posed_frames.py
+index 8d3bbb8..d98a35f 100644
+--- a/real2sim/src/calibrated_scene_reconstruction/scene/capture/posed_frames.py
++++ b/real2sim/src/calibrated_scene_reconstruction/scene/capture/posed_frames.py
+@@ -108,12 +108,13 @@ def depth(s, cfg):
+     import cv2
+     import torch
+     from moge.model.v2 import MoGeModel
++    from calibrated_scene_reconstruction.core.perception.moge import moge_source
+ 
+     dst = s / "parsing" / "posed_frames"
+     z = np.load(dst / "select.npz", allow_pickle=True)
+     src = Path(str(z["source"]))
+     dev = "cuda" if torch.cuda.is_available() else "cpu"
+-    model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to(dev).eval()
++    model = MoGeModel.from_pretrained(moge_source()).to(dev).eval()
+     W = int(cfg["width"])
+     keep, rows = [], []
+     images, Ks, depths, oks = [], [], [], []

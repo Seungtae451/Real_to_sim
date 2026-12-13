@@ -230,7 +230,7 @@ function renderChecks(){
 
 // ---------- new run form
 function showForm(){cur=null;stopPoll();$('#form').hidden=false;$('#view').hidden=true;renderRuns();
- $('#results').innerHTML='<div class="note">작업을 고르면 결과가 여기에 나옵니다.</div>';}
+ $('#results').innerHTML='<div class="note">작업을 고르면 결과가 여기에 나옵니다.</div>';delete $('#results').dataset.html;}
 function renderFiles(){
  $('#files').innerHTML=pending.map((f,i)=>`<div class="file"><span class="nm">${esc(f.name)}</span>${f.progress!=null&&f.progress<1?`<div class="prog"><i style="width:${(f.progress*100).toFixed(0)}%"></i></div>`:`<small>${f.size?fmtSize(f.size):''}</small>`}
   ${f.path?`<button data-pv="${i}" style="padding:2px 8px">보기</button>`:''}<button data-rm="${i}" style="padding:2px 8px">✕</button></div>`).join('');
@@ -319,7 +319,15 @@ function renderResults(j){
  if(other.length)h+='<div class="out">'+other.slice(0,30).map(f=>`<div class="of"><span class="k">${esc(f.kind)}</span><a href="${mu(f.rel)}" target="_blank">${esc(f.rel)}</a><small class="note">${fmtSize(f.size)}</small></div>`).join('')+'</div>';
  if(!h)h=`<div class="note">${r.running?'에이전트가 작업 중입니다. 결과 파일은 <span class="mono">output/</span>에 생기는 대로 여기에 나옵니다.':'결과 파일이 없습니다.'}</div>`;
  h+=`<div class="row"><button id="delbtn" class="danger" style="padding:3px 10px;font-size:12px" ${r.running?'disabled':''}>작업 삭제</button></div>`;
- $('#results').innerHTML=h;
+ // Polling re-renders every few seconds: rebuild only when something changed, and keep the reader's scroll
+ // positions and open <details>, so the panel does not jump back while BLOCKED.md / summary.md are read.
+ const box=$('#results');if(box.dataset.html===h)return;
+ const side=box.closest('.side'),sideTop=side?side.scrollTop:0,mdTops=[...box.querySelectorAll('.md')].map(x=>x.scrollTop),
+  opened=[...box.querySelectorAll('details')].map(x=>x.open);
+ box.dataset.html=h;box.innerHTML=h;
+ box.querySelectorAll('.md').forEach((x,i)=>{if(mdTops[i])x.scrollTop=mdTops[i];});
+ box.querySelectorAll('details').forEach((x,i)=>{if(opened[i])x.open=true;});
+ if(side)side.scrollTop=sideTop;
  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{try{const x=await api('/api/open_isaac',{id:r.id,rel:b.dataset.open});toast('Isaac Sim을 여는 중: '+x.command,'good');}catch(e){toast(e.message,'err');}});
  $('#delbtn').onclick=async()=>{if(!confirmDelete(r))return;try{const x=await api('/api/delete',{id:r.id});S.runs=x.runs;showForm();toast('삭제했습니다.');}catch(e){toast(e.message,'err');}};
 }

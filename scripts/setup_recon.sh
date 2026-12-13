@@ -137,4 +137,17 @@ elif [ ! -f third_party/sam-3d-objects/checkpoints/hf/pipeline.yaml ]; then
   mv third_party/sam-3d-objects/checkpoints/hf-download/checkpoints third_party/sam-3d-objects/checkpoints/hf
   rm -rf third_party/sam-3d-objects/checkpoints/hf-download
 fi
-echo "MoGe-2, SAM 3 (gated) and LaMa weights download on first use."
+# MoGe-2 (microsoft/moge-2-vitl-normal, ~1.3 GB): fetched now so a run does not stop on it. The code loads
+# checkpoints/moge-2-vitl-normal/model.pt when it exists (patches/real2worlds2real-moge.patch). If Hugging Face is
+# unreachable here, download model.pt in a browser and put it at that path, or set REAL2SIM_MOGE_MODEL=<model.pt>.
+MOGE_PT=checkpoints/moge-2-vitl-normal/model.pt
+if [ -f "$MOGE_PT" ]; then
+  echo "   MoGe-2: $R2S/$MOGE_PT"
+elif hf download --repo-type model --local-dir checkpoints/moge-2-vitl-normal microsoft/moge-2-vitl-normal model.pt; then
+  echo "   MoGe-2: $R2S/$MOGE_PT"
+else
+  printf '\n\033[1;33m%s\033[0m\n' "MoGe-2 weights could not be downloaded. Get model.pt from
+ https://huggingface.co/microsoft/moge-2-vitl-normal/blob/main/model.pt and save it as
+ $R2S/$MOGE_PT"
+fi
+echo "SAM 3 (gated) and LaMa weights download on first use."
