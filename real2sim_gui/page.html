@@ -148,7 +148,8 @@ video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-ra
     <label class="row" style="font-size:13px;margin-top:8px"><input type="checkbox" id="metric">실제 크기(미터) 근거 필수 (체커보드·로봇 관절 등 영상 속 기준이 있어야 함)</label>
     <div class="f" style="margin-top:8px"><span>크기 기준 (정밀 모드)</span><select id="scaleref">
      <option value="auto">자동 (에이전트가 영상을 보고 판단)</option>
-     <option value="board">ChArUco 보드를 놓고 찍음 (docs/charuco_board_A3.pdf를 A3 100%로 인쇄)</option>
+     <option value="board_a4">ChArUco 보드 A4 (docs/charuco_board_A4.pdf를 A4 100%로 인쇄)</option>
+     <option value="board">ChArUco 보드 A3 (docs/charuco_board_A3.pdf를 A3 100%로 인쇄)</option>
      <option value="robot">로봇 모델을 영상 속 로봇에 맞춤 (로봇 전체가 8개 이상 시점에서 보여야 함)</option></select></div>
     <div class="f" style="margin-top:8px"><span>추가 지시 (선택)</span><textarea id="extra" rows="2" placeholder="예: 의자는 빼고, 서랍은 열리게 관절로 만들어 줘."></textarea></div>
     <div class="row" style="margin-top:10px"><button class="primary" id="startbtn" style="flex:1">시뮬레이션 만들기 시작</button></div>

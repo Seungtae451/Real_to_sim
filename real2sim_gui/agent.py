@@ -590,7 +590,7 @@ class Manager:
             require.append("robot_placed (only with the metric route)")
         return tpl.format(
             scale_note=SCALE_NOTES[q.get("scale_ref", "auto")] + (
-                "" if q.get("scale_ref") == "board" else "\n" + ROBOT_SCALE_NOTE.rstrip()),
+                "" if q.get("scale_ref") in BOARDS else "\n" + ROBOT_SCALE_NOTE.rstrip()),
             r2w=R2W, run=r.dir, videos=", ".join(f"`{r.dir / 'input' / v}`" for v in q["videos"]),
             task=q["task"], robot=self.robot_text(q["robot"]),
             goal={"scene": "scene (a whole interactive scene twin)", "object": "object (one editable object twin)"}[q["goal"]],
@@ -822,14 +822,26 @@ def new_upload_path(name):
 
 
 # 크기 기준 (scale evidence) chosen in the form; real2sim twin.json scales: board / robot_visual / robot_joints / ...
+# Printable boards: docs/charuco_board_<paper>.pdf from real2sim_gui/tools/make_charuco.py (same values).
+BOARDS = {
+    "board": ("A3", {"squares_x": 12, "squares_y": 9, "square_length": 0.03, "marker_length": 0.0225,
+                     "dictionary": "DICT_5X5_100"}),
+    "board_a4": ("A4", {"squares_x": 9, "squares_y": 6, "square_length": 0.03, "marker_length": 0.0225,
+                        "dictionary": "DICT_5X5_100"}),
+}
+
+
+def _board_note(paper, b):
+    return (f"a ChArUco board lies in the scene: {b['squares_x']} x {b['squares_y']} squares of 30 mm, 22.5 mm markers, "
+            f"{b['dictionary']}, printed from docs/charuco_board_{paper}.pdf on {paper} at 100 %. Write "
+            f"configs/<name>/charuco_board.json with exactly {json.dumps(b)} (`scale: board` needs the file, and its "
+            "values must match the printed board) and use twin.json `scale: board` (recon.board). The robot is then "
+            "placed in that metric scene; its visual fit is not the scale.")
+
+
 SCALE_NOTES = {
     "auto": "not specified: decide from the video (a ChArUco board in view -> `board`; otherwise the robot).",
-    "board": ("a ChArUco board lies in the scene: Real2Worlds2Real's default board (12 x 9 squares of 30 mm, 22.5 mm "
-              "markers, DICT_5X5_100, printed from docs/charuco_board_A3.pdf). Write configs/<name>/charuco_board.json "
-              "with exactly those values ({\"squares_x\": 12, \"squares_y\": 9, \"square_length\": 0.03, "
-              "\"marker_length\": 0.0225, \"dictionary\": \"DICT_5X5_100\"}; `scale: board` needs the file) and use "
-              "twin.json `scale: board` (recon.board). The robot is then placed in that metric scene; its visual fit "
-              "is not the scale."),
+    **{k: _board_note(paper, b) for k, (paper, b) in BOARDS.items()},
     "robot": "the robot in the video: twin.json `scale: robot_visual` (or robot_joints with a joint readout).",
 }
 ROBOT_SCALE_NOTE = """\
@@ -840,8 +852,8 @@ ROBOT_SCALE_NOTE = """\
   add independent occluder prompts (for example cart, cart wheel) through `observations.occluder_prompts`. Never lower
   a threshold. If fewer than 8 clean views of the target robot remain, stop with BLOCKED.md that says, in Korean,
   how to re-shoot: the target robot whole and unoccluded from at least 8 different directions, the other robot out
-  of frame or covered, or a ChArUco board (docs/charuco_board_A3.pdf at A3 100 %) on the task surface with
-  크기 기준 = 보드 in the GUI.
+  of frame or covered, or a ChArUco board (docs/charuco_board_A4.pdf or _A3.pdf, printed at 100 %) on the task
+  surface with 크기 기준 = 보드 in the GUI.
 """
 
 

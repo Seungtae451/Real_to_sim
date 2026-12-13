@@ -295,12 +295,16 @@ def run():
               and runner["argv"][0].endswith("/real2sim/scripts/run_isaac_lab3.sh")
               and "physx_particle_cloth" not in runner["capabilities"] and "particle_field" in runner["capabilities"],
               "6.2 prompt and scene runner")
-        check("rejected_frames" in prompt and "charuco_board_A3.pdf" in prompt and "{" not in prompt.split("## Inputs")[1][:2000],
+        check("rejected_frames" in prompt and "charuco_board_A4.pdf" in prompt and "{" not in prompt.split("## Inputs")[1][:2000],
               "prompt: scale evidence note (auto) with the robot-identity rules")
         r0 = gui.APP["mgr"].get(rid)
         r0.meta["request"]["scale_ref"] = "board"
         pb = gui.APP["mgr"].build_prompt(r0, st)
         check("scale: board" in pb and "rejected_frames" not in pb, "prompt: board scale evidence")
+        r0.meta["request"]["scale_ref"] = "board_a4"
+        pb = gui.APP["mgr"].build_prompt(r0, st)
+        check('"squares_x": 9, "squares_y": 6' in pb and "charuco_board_A4.pdf" in pb and "rejected_frames" not in pb,
+              "prompt: A4 board (9 x 6 x 30 mm) scale evidence")
         r0.meta["request"]["scale_ref"] = "auto"
         agent.ENV_LOCAL.parent.mkdir(parents=True)
         agent.ENV_LOCAL.write_text("SCENE_RECONSTRUCTION_X=1\nISAAC_PYTHON=/old/isaac51/python.sh\n")
