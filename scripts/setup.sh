@@ -52,6 +52,15 @@ if [ ! -f "$R2W/AGENTS.md" ]; then
     || die "Could not fetch real2worlds2real (github.com). Check the network / proxy and run this script again."
 fi
 echo "ok  real2worlds2real @ $(git -C "$R2W" rev-parse --short HEAD)"
+# MoGe-2 weights moved to microsoft/moge-2-vitl-normal (the upstream id Ruicheng/... now holds only a README).
+MOGE_PATCH="$ROOT/patches/real2worlds2real-moge.patch"
+if git -C "$R2W" apply -R --check "$MOGE_PATCH" 2>/dev/null; then
+  echo "ok  MoGe-2 model id patch already applied"
+elif git -C "$R2W" apply "$MOGE_PATCH"; then
+  echo "ok  MoGe-2 model id patch applied (microsoft/moge-2-vitl-normal)"
+else
+  warn "patches/real2worlds2real-moge.patch does not fit this real2worlds2real version (MoGe-2 may fail to download)."
+fi
 
 say "uv (Python environment manager)"
 (cd wheels && sha256sum -c --quiet SHA256SUMS) || die "wheels/ is incomplete or corrupted. Run: git pull"

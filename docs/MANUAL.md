@@ -354,7 +354,7 @@ runs/<날짜-시간-이름>/
 └── output/         결과 (8장)
 settings.json       GUI 설정 (git 제외)
 envs/isaac62/       Isaac Sim 6.2 + Isaac Lab 3 전용 환경 (--isaac62, git 제외, 지워도 됨)
-patches/            원본 저장소에 적용하는 수정 (real2worlds2real-isaac62.patch)
+patches/            원본 저장소에 적용하는 수정 (real2worlds2real-moge.patch, real2worlds2real-isaac62.patch)
 robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby1_dg5f.py)
 ```
 
@@ -377,6 +377,7 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 | bubblewrap 점검 실패 (설치는 됨) | Ubuntu 24.04는 비특권 사용자 네임스페이스가 막혀 있을 수 있습니다: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
 | Isaac docker 이미지 없음 | `bash scripts/setup.sh --isaac`. nvcr.io 로그인이 필요하면 `docker login nvcr.io` |
 | Isaac Sim 5.1이 켜지자마자 segfault (RTX 렌더러, 새 드라이버) | 드라이버를 바꾸지 않고 `bash scripts/setup.sh --isaac62`로 6.2를 이 폴더에만 설치 (2.6절). 설정의 **Isaac Sim 버전**이 자동이면 바로 6.2를 씁니다 |
+| MoGe-2 가중치를 받을 수 없음 (`Ruicheng/moge-2-vitl-normal`에 README만 있음) | 모델이 `microsoft/moge-2-vitl-normal`로 옮겨졌습니다. `bash scripts/setup.sh --full`을 다시 실행하면 수정이 적용되고 `model.pt`를 미리 받습니다. Hugging Face가 막혀 있으면 브라우저로 `model.pt`를 받아 `real2worlds2real/real2sim/checkpoints/moge-2-vitl-normal/model.pt`에 두거나 `REAL2SIM_MOGE_MODEL=<model.pt 경로>`를 지정하세요 |
 | `--isaac62` 설치 중 `pypi.nvidia.com` 접속 실패 | PyPI만으로 다시 시도하므로 그대로 두면 됩니다. 사내에 NVIDIA 패키지 미러가 있으면 `ISAAC62_INDEX=<미러> bash scripts/setup.sh --isaac62` |
 | 6.2 점검에서 `Syncing registry index failed`, `dependency solver failure` | Kit 확장이 없고 NVIDIA 확장 서버도 막힌 경우입니다. 이 PC의 Isaac Sim 6.2 폴더를 알려 주세요: `ISAAC62_EXTS_FROM=/path/to/isaac-sim-6.2 bash scripts/setup.sh --isaac62` |
 | 환경 점검에 "6.2 패치 미적용" | 서브모듈을 업데이트한 뒤입니다. `bash scripts/setup.sh --isaac62`를 다시 실행 (설치된 부분은 건너뜀) |
