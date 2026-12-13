@@ -150,4 +150,13 @@ else
  https://huggingface.co/microsoft/moge-2-vitl-normal/blob/main/model.pt and save it as
  $R2S/$MOGE_PT"
 fi
-echo "SAM 3 (gated) and LaMa weights download on first use."
+# SAM 3 (gated: request access on huggingface.co/facebook/sam3, then 'hf auth login'). Some steps load it with
+# local_files_only, so it has to be in the Hugging Face cache before a run.
+if hf download --repo-type model facebook/sam3 >/dev/null; then
+  echo "   SAM 3: in the Hugging Face cache"
+else
+  printf '\n\033[1;33m%s\033[0m\n' "SAM 3 weights could not be downloaded (gated). Request access on
+ https://huggingface.co/facebook/sam3, run: real2worlds2real/real2sim/envs/recon/bin/hf auth login
+ then run this again (bash scripts/setup.sh --full)."
+fi
+echo "LaMa, DINOv2 and Depth Anything 3 weights download on first use."

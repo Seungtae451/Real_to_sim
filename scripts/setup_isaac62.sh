@@ -168,7 +168,9 @@ fi
 
 if [ "${ISAAC62_CHECK:-1}" != 0 ]; then
   say "Check: Isaac Sim 6.2 starts headless (the first start compiles shaders: several minutes)"
+  rm -f "$ENV/.start_ok"
   if timeout 1800 env -u DISPLAY -u WAYLAND_DISPLAY "$ENV/bin/python" "$ROOT/real2sim_gui/tools/isaac62_check.py"; then
+    date '+%Y-%m-%d %H:%M' > "$ENV/.start_ok"   # scripts/check.sh reports it
     say "Check: robot USDs with the Isaac Sim 6.2 URDF importer (real2sim/assets/robots/built/)"
     for r in ${ISAAC62_ROBOTS:-rby1 rby1_dg5f}; do
       [ -f "$ROOT/robots/$r/robot.json" ] || continue

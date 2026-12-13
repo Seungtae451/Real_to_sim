@@ -81,6 +81,7 @@ git clone --recursive https://github.com/Seungtae451/Real_to_sim.git
 cd Real_to_sim
 bash scripts/setup.sh            # GUI + 파이프라인 환경 + Claude Code + Blender 4.5 (끝에 "selftest passed")
 bash scripts/setup.sh --isaac    # Isaac Sim 5.1 / Isaac Lab 2.3 docker 이미지 (약 20 GB, Docker + NVIDIA Container Toolkit 필요)
+bash scripts/check.sh            # 작업 전 점검: 빠진 것과 해결 명령 (setup.sh 끝에도 자동 실행)
 bash scripts/run_gui.sh          # 브라우저에서 http://127.0.0.1:7880/ 이 열립니다
 ```
 
