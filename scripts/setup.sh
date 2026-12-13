@@ -52,15 +52,20 @@ if [ ! -f "$R2W/AGENTS.md" ]; then
     || die "Could not fetch real2worlds2real (github.com). Check the network / proxy and run this script again."
 fi
 echo "ok  real2worlds2real @ $(git -C "$R2W" rev-parse --short HEAD)"
-# MoGe-2 weights moved to microsoft/moge-2-vitl-normal (the upstream id Ruicheng/... now holds only a README).
-MOGE_PATCH="$ROOT/patches/real2worlds2real-moge.patch"
-if git -C "$R2W" apply -R --check "$MOGE_PATCH" 2>/dev/null; then
-  echo "ok  MoGe-2 model id patch already applied"
-elif git -C "$R2W" apply "$MOGE_PATCH"; then
-  echo "ok  MoGe-2 model id patch applied (microsoft/moge-2-vitl-normal)"
-else
-  warn "patches/real2worlds2real-moge.patch does not fit this real2worlds2real version (MoGe-2 may fail to download)."
-fi
+# Fixes on top of the pinned real2worlds2real, applied every time (already applied ones are skipped):
+#  - real2worlds2real-moge.patch: MoGe-2 weights moved to microsoft/moge-2-vitl-normal (Ruicheng/... is a README now).
+#  - real2worlds2real-robot-fit.patch: visual robot calibration (S1) leaves DG-5F / gripper fingers and wheel spin
+#    unestimated, and reads only visible meshes of Isaac Sim 6.x robot USDs (colliders sit beside them).
+for P in moge robot-fit; do
+  PF="$ROOT/patches/real2worlds2real-$P.patch"
+  if git -C "$R2W" apply -R --check "$PF" 2>/dev/null; then
+    echo "ok  patches/real2worlds2real-$P.patch already applied"
+  elif git -C "$R2W" apply "$PF"; then
+    echo "ok  patches/real2worlds2real-$P.patch applied"
+  else
+    warn "patches/real2worlds2real-$P.patch does not fit this real2worlds2real version."
+  fi
+done
 
 say "uv (Python environment manager)"
 (cd wheels && sha256sum -c --quiet SHA256SUMS) || die "wheels/ is incomplete or corrupted. Run: git pull"

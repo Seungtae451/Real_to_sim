@@ -559,6 +559,8 @@ class Manager:
         meta = {"id": rid, "name": (req.get("name") or videos[0].stem).strip()[:80], "created": _now(),
                 "status": "ready", "request": {"videos": stored, "task": task, "robot": robot, "goal": goal,
                                                "route": route, "metric_scale": bool(req.get("metric_scale")),
+                                               "scale_ref": req.get("scale_ref") if req.get("scale_ref") in SCALE_NOTES
+                                               else "auto",
                                                "extra": (req.get("extra") or "").strip()},
                 "model": settings["model"], "session_id": None, "cost_usd": None, "turns": None,
                 "cost_total": 0.0}
@@ -587,6 +589,8 @@ class Manager:
         if q["robot"] != "none":
             require.append("robot_placed (only with the metric route)")
         return tpl.format(
+            scale_note=SCALE_NOTES[q.get("scale_ref", "auto")] + (
+                "" if q.get("scale_ref") == "board" else "\n" + ROBOT_SCALE_NOTE.rstrip()),
             r2w=R2W, run=r.dir, videos=", ".join(f"`{r.dir / 'input' / v}`" for v in q["videos"]),
             task=q["task"], robot=self.robot_text(q["robot"]),
             goal={"scene": "scene (a whole interactive scene twin)", "object": "object (one editable object twin)"}[q["goal"]],
@@ -815,6 +819,30 @@ def new_upload_path(name):
     if Path(base).suffix.lower() not in VIDEO_EXT | IMAGE_EXT:
         raise ValueError("영상(mp4, mov, mkv, webm, avi) 또는 사진(jpg, png) 파일만 올릴 수 있습니다.")
     return UPLOADS / f"{uuid.uuid4().hex[:8]}_{_slug(Path(base).stem)}{Path(base).suffix.lower()}"
+
+
+# 크기 기준 (scale evidence) chosen in the form; real2sim twin.json scales: board / robot_visual / robot_joints / ...
+SCALE_NOTES = {
+    "auto": "not specified: decide from the video (a ChArUco board in view -> `board`; otherwise the robot).",
+    "board": ("a ChArUco board lies in the scene: Real2Worlds2Real's default board (12 x 9 squares of 30 mm, 22.5 mm "
+              "markers, DICT_5X5_100, printed from docs/charuco_board_A3.pdf). Write configs/<name>/charuco_board.json "
+              "with exactly those values ({\"squares_x\": 12, \"squares_y\": 9, \"square_length\": 0.03, "
+              "\"marker_length\": 0.0225, \"dictionary\": \"DICT_5X5_100\"}; `scale: board` needs the file) and use "
+              "twin.json `scale: board` (recon.board). The robot is then placed in that metric scene; its visual fit "
+              "is not the scale."),
+    "robot": "the robot in the video: twin.json `scale: robot_visual` (or robot_joints with a joint readout).",
+}
+ROBOT_SCALE_NOTE = """\
+- Robot-based scale (robot_visual / robot_joints, docs/scene/visual_robot_support.md): the fit needs the target robot
+  itself in at least 8 labelled views. If the room holds another robot of the same model, carts, or other things
+  that the robot masks pick up, that is an identity/occlusion mistake of the labels: reject those frames through
+  `observations.rejected_frames` with a reason read from the raw image (never chosen from CAD fit errors), and
+  add independent occluder prompts (for example cart, cart wheel) through `observations.occluder_prompts`. Never lower
+  a threshold. If fewer than 8 clean views of the target robot remain, stop with BLOCKED.md that says, in Korean,
+  how to re-shoot: the target robot whole and unoccluded from at least 8 different directions, the other robot out
+  of frame or covered, or a ChArUco board (docs/charuco_board_A3.pdf at A3 100 %) on the task surface with
+  크기 기준 = 보드 in the GUI.
+"""
 
 
 ISAAC62 = ROOT / "envs/isaac62"

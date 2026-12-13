@@ -11,6 +11,7 @@ runs in NVIDIA Isaac Sim ({profile} profile of this repository).
 - Deliverable level: {goal}
 - Reconstruction route requested in the GUI: {route}
 - Claims that must have positive evidence: {require}
+- Scale evidence chosen in the GUI (metric route): {scale_note}
 - Extra instructions: {extra}
 
 ## Environment prepared by the GUI

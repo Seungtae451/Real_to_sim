@@ -180,8 +180,11 @@ Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-cap
 
 - **천천히 한 바퀴** 돌며 찍습니다. 같은 물체가 여러 각도에서 보이도록, 흔들림 없이. 30초~2분이면 충분합니다.
 - 촬영하는 동안 **물체를 움직이지 마세요.** 물체를 움직이는 장면(문 열기 등)은 따로 찍어 함께 넣고 **추가 지시**에 설명합니다.
-- **크기 기준**을 넣으면 실제 크기(미터) 근거가 생깁니다: 체커보드/캘리브레이션 보드, 또는 로봇이 화면에 보이게. 없으면 깊이 모델의 추정 크기로 표시됩니다.
-- **로봇이 찍혀 있어도 됩니다.** GUI에서 그 로봇을 고르면 에이전트가 로봇 모델(URDF)을 영상에 맞춰 위치·자세·크기를 찾고, 로봇은 물체로 재구성하지 않습니다 (9장). 로봇의 여러 부분이 잘 보이게 찍을수록 정확합니다.
+- **크기 기준**이 있어야 실제 크기(미터) 근거가 생깁니다. 없으면 깊이 모델이 추정한 크기를 씁니다. 정밀 모드에서는 작업 화면의 **크기 기준**에서 둘 중 하나를 고릅니다.
+  - **ChArUco 보드 (권장)**: [`docs/charuco_board_A3.pdf`](charuco_board_A3.pdf)를 **A3, 100 % (페이지 맞춤 끄기)**로 인쇄합니다. 한 칸이 30 mm인지 자로 확인한 다음, 평평하게 작업대 위에 놓고 찍습니다. 여러 시점에서 보드가 보이게 찍으세요. 방에 같은 로봇이 여러 대 있거나 로봇이 자주 가려지는 경우에도 쓸 수 있습니다.
+  - **로봇에 맞춤**: 로봇 모델(URDF)을 영상 속 로봇에 맞춰 크기를 정합니다. 맞출 로봇 **전체(바퀴부터 머리까지)가 가려지지 않은 채 8개 이상의 다른 방향에서** 보여야 합니다. 저장소 규칙상 이 기준은 낮출 수 없습니다.
+- **같은 종류의 로봇이 한 화면에 두 대 이상** 보이면 어느 것이 대상인지 구분할 수 없어서 로봇 맞춤이 실패합니다. 다른 로봇은 화면 밖으로 옮기거나 천으로 덮으세요. 카트나 바퀴 달린 장비도 로봇으로 잘못 잡힐 수 있으니 치우는 것이 좋습니다.
+- **로봇이 찍혀 있어도 됩니다.** GUI에서 그 로봇을 고르면 에이전트가 로봇 모델을 영상에 맞춰 위치·자세를 찾고, 로봇은 물체로 재구성하지 않습니다 (9장).
 - 조명은 밝고 고르게. 반짝이는 표면이 하얗게 날아가지 않도록 합니다 (HDR 영상도 됩니다).
 - 사진만 있어도 되지만, 여러 각도의 영상이 결과가 가장 좋습니다.
 
@@ -362,7 +365,8 @@ runs/<날짜-시간-이름>/
 └── output/         결과 (8장)
 settings.json       GUI 설정 (git 제외)
 envs/isaac62/       Isaac Sim 6.2 + Isaac Lab 3 전용 환경 (--isaac62, git 제외, 지워도 됨)
-patches/            원본 저장소에 적용하는 수정 (real2worlds2real-moge.patch, real2worlds2real-isaac62.patch)
+docs/charuco_board_A3.pdf  크기 기준용 ChArUco 보드 (A3 100 % 인쇄)
+patches/            원본 저장소에 적용하는 수정 (real2worlds2real-moge.patch, -robot-fit.patch, -isaac62.patch)
 robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby1_dg5f.py)
 ```
 
@@ -386,6 +390,7 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 | Isaac docker 이미지 없음 | `bash scripts/setup.sh --isaac`. nvcr.io 로그인이 필요하면 `docker login nvcr.io` |
 | Isaac Sim 5.1이 켜지자마자 segfault (RTX 렌더러, 새 드라이버) | 드라이버를 바꾸지 않고 `bash scripts/setup.sh --isaac62`로 6.2를 이 폴더에만 설치 (2.6절). 설정의 **Isaac Sim 버전**이 자동이면 바로 6.2를 씁니다 |
 | MoGe-2 가중치를 받을 수 없음 (`Ruicheng/moge-2-vitl-normal`에 README만 있음) | 모델이 `microsoft/moge-2-vitl-normal`로 옮겨졌습니다. `bash scripts/setup.sh --full`을 다시 실행하면 수정이 적용되고 `model.pt`를 미리 받습니다. Hugging Face가 막혀 있으면 브라우저로 `model.pt`를 받아 `real2worlds2real/real2sim/checkpoints/moge-2-vitl-normal/model.pt`에 두거나 `REAL2SIM_MOGE_MODEL=<model.pt 경로>`를 지정하세요 |
+| S1(미터 스케일 로봇 배치)에서 로봇 맞춤 기권 (실루엣 IoU가 0.85 미만, 잘 맞는 시점이 8장 미만) | 다시 찍거나 ChArUco 보드를 쓰세요 (4장). 기준을 낮추거나 프레임을 골라 빼서 통과시키는 것은 허용되지 않습니다. 같은 로봇이 또 보이거나 카트가 로봇으로 잡힌 프레임은 에이전트가 원본 이미지 근거로 제외할 수 있지만, 깨끗한 시점이 8장 이상 남아야 합니다 |
 | `--isaac62` 설치 중 `pypi.nvidia.com` 접속 실패 | PyPI만으로 다시 시도하므로 그대로 두면 됩니다. 사내에 NVIDIA 패키지 미러가 있으면 `ISAAC62_INDEX=<미러> bash scripts/setup.sh --isaac62` |
 | 6.2 점검에서 `Syncing registry index failed`, `dependency solver failure` | Kit 확장이 없고 NVIDIA 확장 서버도 막힌 경우입니다. 이 PC의 Isaac Sim 6.2 폴더를 알려 주세요: `ISAAC62_EXTS_FROM=/path/to/isaac-sim-6.2 bash scripts/setup.sh --isaac62` |
 | 환경 점검에 "6.2 패치 미적용" | 서브모듈을 업데이트한 뒤입니다. `bash scripts/setup.sh --isaac62`를 다시 실행 (설치된 부분은 건너뜀) |
