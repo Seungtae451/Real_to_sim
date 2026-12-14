@@ -21,6 +21,9 @@ runs in NVIDIA Isaac Sim ({profile} profile of this repository).
   {isaac_note}
 - Scene simulator adapter configuration (PhysX, Isaac Sim {profile}), written by the GUI: `{scene_runner}`
 - Metric scene pipeline environment (`real2sim/envs/recon`): {recon_env}
+- Material textures for recon.surfaces / recon.materials (`real2sim/assets/polyhaven/textures`): {textures}. Python
+  downloads can fail on this network (TLS proxy); `bash {gui}/scripts/setup_assets.sh` downloads with curl and always
+  generates the procedural sets offline (`--offline` for those alone). Run it yourself if textures are missing.
 - Your run folder (writable): `{run}`. Use `{run}/harness` as the `--runs` parent of real2sim-harness tasks and
   `{run}/work` for scratch files (frames, scripts, notes).
 - Final output folder: `{run}/output`

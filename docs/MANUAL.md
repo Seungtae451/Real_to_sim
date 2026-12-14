@@ -381,6 +381,8 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 
 | 증상 | 해결 |
 |---|---|
+| 정밀 모드가 materials 단계에서 "no Poly Haven candidates"로 멈춤 | 재질 텍스처가 없습니다 (회사망에서 Python 다운로드 실패). `bash scripts/setup_assets.sh` (curl로 받기 + 절차 생성 텍스처, 인터넷이 안 되면 `--offline`) 후 **이어서 실행** |
+| "Budget exhausted" / 비용 상한에서 멈춤 | 설정의 **비용 상한 (USD)**을 올리거나 0(제한 없음)으로 바꾸고 **이어서 실행**. 상한은 실행 한 번마다 새로 적용됩니다 |
 | `Authentication error`, "인증 실패" | 키를 다시 넣고 **확인**. API 키면 콘솔에서 키와 결제 수단을, 구독 토큰이면 `claude setup-token`으로 새로 만들고, 로그인이면 `claude auth login`을 다시 |
 | `Not logged in · Please run /login` | GUI를 띄운 **같은 PC, 같은 사용자**의 터미널에서 `claude auth status`와 `claude -p "hi"`를 실행해 보세요. `claude -p`도 같은 오류면 `claude auth login`으로 다시 로그인합니다 (원격 서버면 서버에서). `-p`는 되는데 GUI만 안 되면 셸에 `CLAUDE_CONFIG_DIR`이 있는지 보고, 있다면 그 상태로 GUI를 다시 띄웁니다. 가장 확실한 방법은 `claude setup-token`으로 만든 토큰을 입력칸에 넣는 것입니다 |
 | 정밀 모드 설치 중 `libc10_cuda.so: cannot open shared object file` | GPU용이 아닌 torch(CPU 버전)가 설치된 경우입니다. 최신 버전으로 `git pull` 후 `bash scripts/setup.sh --full`을 다시 실행하면 `torch 2.7.0+cu128`로 바꿔 설치합니다. 그래도 안 되면 `TORCH_INDEX=<사내 PyTorch cu128 미러>`를 붙입니다 |

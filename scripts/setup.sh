@@ -183,6 +183,8 @@ if [ "$DO_FULL" = 1 ]; then
   say "Metric reconstruction environment (envs/recon: torch 2.7, SAM 3D, MoGe ...; prebuilt parts from wheels/recon)"
   echo "SAM 3D weights are gated on Hugging Face: request access and run 'hf auth login' first (or SAM3D_CHECKPOINTS=0)."
   bash scripts/setup_recon.sh || warn "Metric environment setup failed. The quick route still works."
+  say "Scene material textures (procedural sets offline + Poly Haven CC0 via curl; scripts/setup_assets.sh)"
+  bash scripts/setup_assets.sh || warn "Texture download incomplete. Rerun: bash scripts/setup_assets.sh (or --offline)"
 fi
 
 say "Checks"
