@@ -61,6 +61,13 @@ Image_Augmentation_GUI, Supermimic_GUI).
   delivery.json, previews/, summary.md in Korean, result.json).
 - Scene runner config: upstream `examples/scene-physx51-runner.json` with the real launcher path, per run.
 - Follow-ups resume the same Claude session; stop = SIGINT → SIGTERM → SIGKILL on the process group.
+- 크기 기준 (`scale_ref`): `auto`, `board_a4` / `board` (ChArUco, `scale: board`), `robot` (`robot_visual`, its gates
+  unchanged), `approx`. `approx` is the person's explicit choice to finish without verified scale: upstream's documented
+  `scale: prior` (depth-model metre, "the report marks the scale unverified") with the pipeline's no-readout robot
+  placement (`scene.capture.robot_carve` from the target robot's silhouettes), in a derivative session so the
+  abstained `robot_visual` attempt stays intact. No gate, threshold or frame selection is changed and no
+  `metric_scale` claim is made. The "찾은 로봇으로 계속" button sends a follow-up with `scale_ref: approx`
+  (`/api/followup`), which updates the run's request and prefixes the prompt with the new rules.
 - API key: memory only, optional `~/.config/real2sim_gui/anthropic_key` (0600); redacted from every log line;
   `ANTHROPIC_API_KEY` in the shell wins. API key check = GET api.anthropic.com/v1/models.
 

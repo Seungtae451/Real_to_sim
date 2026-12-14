@@ -584,13 +584,13 @@ class Manager:
             rt_detail = {"docker": f"image {settings['isaac_image']}", "apptainer": f"image {settings['isaac_image']}",
                          "local": f"Isaac Lab at {settings['isaaclab_root'] or '(not set)'}"}[rt]
         require = []
-        if q.get("metric_scale"):
+        approx = q.get("scale_ref") == "approx"
+        if q.get("metric_scale") and not approx:
             require.append("metric_scale")
         if q["robot"] != "none":
             require.append("robot_placed (only with the metric route)")
         return tpl.format(
-            scale_note=SCALE_NOTES[q.get("scale_ref", "auto")] + (
-                "" if q.get("scale_ref") in BOARDS else "\n" + ROBOT_SCALE_NOTE.rstrip()),
+            scale_note=scale_note(q.get("scale_ref", "auto")),
             r2w=R2W, run=r.dir, videos=", ".join(f"`{r.dir / 'input' / v}`" for v in q["videos"]),
             task=q["task"], robot=self.robot_text(q["robot"]),
             goal={"scene": "scene (a whole interactive scene twin)", "object": "object (one editable object twin)"}[q["goal"]],
@@ -654,7 +654,7 @@ class Manager:
         env.setdefault("DISABLE_AUTOUPDATER", "1")
         return env
 
-    def start(self, rid, settings, followup=None):
+    def start(self, rid, settings, followup=None, scale_ref=None):
         r = self.get(rid)
         with r.lock:
             if r.running():
@@ -671,9 +671,12 @@ class Manager:
             resume = r.meta.get("session_id") if followup is not None else None
             if followup is not None and not resume:
                 raise ValueError("이어갈 세션이 없습니다. 처음부터 실행하세요.")
+            if scale_ref is not None and scale_ref not in SCALE_NOTES:
+                raise ValueError("크기 기준")
             if followup is not None:
-                prompt = ("The person added this instruction in the GUI (may be Korean). Continue the same task with it, "
-                          "and update the deliverables in the output folder:\n\n" + followup.strip())
+                prompt = followup_text(followup, scale_ref)
+                if scale_ref:
+                    r.meta["request"]["scale_ref"] = scale_ref
             else:
                 prompt = self.build_prompt(r, settings)
             sync_env_local(isaac_profile(settings))
@@ -692,8 +695,11 @@ class Manager:
                 cmd += ["--max-budget-usd", f"{float(settings['max_budget_usd']):g}"]
             if resume:
                 cmd += ["--resume", resume]
-            r.add_event({"k": "user", "text": followup.strip() if followup is not None else
-                         f"작업 시작: {r.meta['request']['task']}"})
+            shown = f"작업 시작: {r.meta['request']['task']}"
+            if followup is not None:
+                shown = "\n".join(t for t in (SCALE_LABELS.get(scale_ref, "") if scale_ref else "",
+                                              followup.strip()) if t)
+            r.add_event({"k": "user", "text": shown})
             r.meta.update(status="running", model=model, auth=mode, started=_now(), cost_usd=None, turns=None)
             r.save()
             r.proc = subprocess.Popen(cmd, cwd=str(R2W), env=self.agent_env(settings), stdin=subprocess.DEVNULL,
@@ -843,7 +849,39 @@ SCALE_NOTES = {
     "auto": "not specified: decide from the video (a ChArUco board in view -> `board`; otherwise the robot).",
     **{k: _board_note(paper, b) for k, (paper, b) in BOARDS.items()},
     "robot": "the robot in the video: twin.json `scale: robot_visual` (or robot_joints with a joint readout).",
+    "approx": "approximate, chosen explicitly by the person: twin.json `scale: prior` (the depth models' own metric "
+              "scale), the robot placed where its silhouettes stand in the posed frames. See the rules below.",
 }
+SCALE_LABELS = {"approx": "[크기 기준 변경] 찾은 로봇으로 계속: 크기는 깊이 모델 추정(검증 안 됨), "
+                          "로봇 위치는 영상 속 로봇 실루엣에서 추정",
+                "robot": "[크기 기준 변경] 로봇 모델을 영상 속 로봇에 맞춤",
+                "board": "[크기 기준 변경] ChArUco 보드 A3", "board_a4": "[크기 기준 변경] ChArUco 보드 A4",
+                "auto": "[크기 기준 변경] 자동"}
+# The person's explicit choice when no board was filmed and the robot fit cannot pass: upstream's documented `prior`
+# scale (docs/scene/twin_pipeline.md: "the report marks the scale unverified") and its no-readout robot placement
+# (pipeline/run_session.sh anchor stage -> scene.capture.robot_carve). No gate, threshold or frame selection changes.
+APPROX_SCALE_NOTE = """\
+- Approximate scale (the person chose it in the GUI, knowing the size is not verified): do not stop because the
+  robot CAD fit cannot reach its gates, and do not ask for a re-shoot. Use upstream's documented scale `prior`
+  (docs/scene/twin_pipeline.md: the depth models' own metric scale, "the report marks the scale unverified"):
+  twin.json `"scale": "prior"`. Do NOT use `robot_visual` / `robot_joints` for the scale, and never apply, edit or
+  hand-write a robot_visual anchor, a passing fit or an S1 record that claims a robot-calibrated metre.
+- If this capture already has a session on the robot_visual route, keep it unchanged as the record of the abstained
+  fit and make a derivative session for `prior` (new configs/<name>, same video and scene graph inputs, twin.json
+  scale `prior`); reuse what the repository allows (the same video and its camera calibration), rerun from the stage
+  that depends on the scale (`--from poses` at the latest) so every scale-dependent result is rebuilt.
+- The robot: with `prior` and no joint readout, run_session.sh's anchor stage places it from its silhouettes in the
+  posed frames (`apps/robot_cloud.py --state home`, robot masks, `scene.capture.robot_carve --apply`: the torso
+  carved as a column, facing the support). Make sure the carved base is the TARGET robot (the one in front, at the
+  task), not the second RB-Y1, a cart or a wheel: look at qa/splat/robot_carve.png and robot_carve_frames.jpg. If the
+  wrong one wins, use robot masks that hold only the target robot (a new mask `--suffix` revision; the target-only
+  labels made for the robot fit are fine) or a smaller `--reach` that leaves the other robot out, and say which.
+- Review S1 honestly as what it is: scale `prior`, unverified; robot base from silhouettes, a few cm. The rest of the
+  pipeline (S2-S6, objects, support, physics, delivery) keeps all its gates.
+- In summary.md (Korean), decisions.md and result.json notes state plainly: 크기는 깊이 모델 추정(검증 안 됨),
+  로봇 위치는 영상 속 로봇 실루엣에서 추정(수 cm 오차 가능), the earlier robot CAD fit abstained (its IoU and view
+  count), and that a ChArUco board video would give a verified metre. A metric_scale claim is not made.
+"""
 ROBOT_SCALE_NOTE = """\
 - Robot-based scale (robot_visual / robot_joints, docs/scene/visual_robot_support.md): the fit needs the target robot
   itself in at least 8 labelled views. If the room holds another robot of the same model, carts, or other things
@@ -855,6 +893,28 @@ ROBOT_SCALE_NOTE = """\
   of frame or covered, or a ChArUco board (docs/charuco_board_A4.pdf or _A3.pdf, printed at 100 %) on the task
   surface with 크기 기준 = 보드 in the GUI.
 """
+
+
+
+
+def scale_note(ref):
+    """The prompt's scale evidence lines for the 크기 기준 choice."""
+    ref = ref if ref in SCALE_NOTES else "auto"
+    extra = "" if ref in BOARDS else APPROX_SCALE_NOTE if ref == "approx" else ROBOT_SCALE_NOTE
+    return SCALE_NOTES[ref] + ("\n" + extra.rstrip() if extra else "")
+
+
+def followup_text(text, scale_ref=None):
+    """A follow-up prompt; with a new 크기 기준 (scale_ref) its rules come first, as the person's own choice."""
+    text = (text or "").strip()
+    if scale_ref:
+        head = (f"The person changed 크기 기준 (scale evidence) in the GUI for this same task: "
+                f"{scale_note(scale_ref)}\nThis replaces the earlier scale rules of this conversation"
+                + (" (including any stop for too few robot views)" if scale_ref == "approx" else "") + ". "
+                "Continue from where the task stopped, using the existing work where the repository allows it.")
+        text = head + ("\n\nThe person also wrote:\n" + text if text else "")
+    return ("The person added this instruction in the GUI (may be Korean). Continue the same task with it, "
+            "and update the deliverables in the output folder:\n\n" + text)
 
 
 ISAAC62 = ROOT / "envs/isaac62"
