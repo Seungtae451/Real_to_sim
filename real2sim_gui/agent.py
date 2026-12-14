@@ -677,7 +677,7 @@ class Manager:
             if scale_ref is not None and scale_ref not in SCALE_NOTES:
                 raise ValueError("크기 기준")
             if followup is not None:
-                prompt = followup_text(followup, scale_ref)
+                prompt = followup_text(followup, scale_ref, r.dir)
                 if scale_ref:
                     r.meta["request"]["scale_ref"] = scale_ref
             else:
@@ -913,10 +913,11 @@ ROBOT_SCALE_NOTE = """\
   that the robot masks pick up, that is an identity/occlusion mistake of the labels: reject those frames through
   `observations.rejected_frames` with a reason read from the raw image (never chosen from CAD fit errors), and
   add independent occluder prompts (for example cart, cart wheel) through `observations.occluder_prompts`. Never lower
-  a threshold. If fewer than 8 clean views of the target robot remain, stop with BLOCKED.md that says, in Korean,
-  how to re-shoot: the target robot whole and unoccluded from at least 8 different directions, the other robot out
-  of frame or covered, or a ChArUco board (docs/charuco_board_A4.pdf or _A3.pdf, printed at 100 %) on the task
-  surface with 크기 기준 = 보드 in the GUI.
+  a threshold. If fewer than 8 clean views of the target robot remain, or the fit abstains, do not stop: keep the
+  abstained attempt as it is and finish the scene by the approximate-scale rules below (the fallback). In summary.md
+  say, in Korean, that the scale is not verified and how to re-shoot for a verified one: the target robot whole and
+  unoccluded from at least 8 different directions, the other robot out of frame or covered, or a ChArUco board
+  (docs/charuco_board_A4.pdf or _A3.pdf, printed at 100 %) on the task surface with 크기 기준 = 보드 in the GUI.
 """
 
 
@@ -925,18 +926,28 @@ ROBOT_SCALE_NOTE = """\
 def scale_note(ref):
     """The prompt's scale evidence lines for the 크기 기준 choice."""
     ref = ref if ref in SCALE_NOTES else "auto"
-    extra = "" if ref in BOARDS else APPROX_SCALE_NOTE if ref == "approx" else ROBOT_SCALE_NOTE
+    extra = ("" if ref in BOARDS else APPROX_SCALE_NOTE if ref == "approx" else
+             ROBOT_SCALE_NOTE + "Approximate-scale fallback, only after the robot fit above cannot pass:\n"
+             + APPROX_SCALE_NOTE)
     return SCALE_NOTES[ref] + ("\n" + extra.rstrip() if extra else "")
 
 
-def followup_text(text, scale_ref=None):
+def keep_going_rule(run="<run folder>"):
+    """Step 6 of prompt_template.md (keep going until a scene exists), for follow-ups of older conversations."""
+    tpl = (HERE / "prompt_template.md").read_text("utf-8")
+    m = re.search(r"^6\. .*?(?=^7\. )", tpl, re.S | re.M)
+    return m.group(0).replace("{r2w}", str(R2W)).replace("{run}", str(run)).strip() if m else ""
+
+
+def followup_text(text, scale_ref=None, run="<run folder>"):
     """A follow-up prompt; with a new 크기 기준 (scale_ref) its rules come first, as the person's own choice."""
     text = (text or "").strip()
     if scale_ref:
         head = (f"The person changed 크기 기준 (scale evidence) in the GUI for this same task: "
                 f"{scale_note(scale_ref)}\nThis replaces the earlier scale rules of this conversation"
                 + (" (including any stop for too few robot views)" if scale_ref == "approx" else "") + ". "
-                "Continue from where the task stopped, using the existing work where the repository allows it.")
+                "Continue from where the task stopped, using the existing work where the repository allows it.\n"
+                "The person also changed how a stop is handled; step 6 of the task now reads:\n" + keep_going_rule(run))
         text = head + ("\n\nThe person also wrote:\n" + text if text else "")
     return ("The person added this instruction in the GUI (may be Korean). Continue the same task with it, "
             "and update the deliverables in the output folder:\n\n" + text)
