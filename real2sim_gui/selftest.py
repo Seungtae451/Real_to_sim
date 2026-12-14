@@ -327,7 +327,8 @@ def run():
         r0.meta["request"]["scale_ref"] = "approx"
         r0.meta["request"]["metric_scale"] = True
         pb = gui.APP["mgr"].build_prompt(r0, st)
-        check('"scale": "prior"' in pb and '"scale": "robot_parts"' in pb and "robot_carve" in pb and "at least 8 labelled views" not in pb
+        check('"scale": "prior"' in pb and '"scale": "robot_parts"' in pb and "robot_carve" in pb
+              and "presentation_robot" in pb and "at least 8 labelled views" not in pb
               and "metric_scale" not in pb.split("Claims that must have positive evidence:")[1].splitlines()[0],
               "prompt: approx scale (prior, robot from silhouettes, no metric claim)")
         r0.meta["request"]["metric_scale"] = False

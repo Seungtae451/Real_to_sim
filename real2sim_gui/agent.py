@@ -889,12 +889,22 @@ APPROX_SCALE_NOTE = """\
   task), not the second RB-Y1, a cart or a wheel: look at qa/splat/robot_carve.png and robot_carve_frames.jpg. If the
   wrong one wins, use robot masks that hold only the target robot (a new mask `--suffix` revision; the target-only
   labels made for the robot fit are fine) or a smaller `--reach` that leaves the other robot out, and say which.
+- If the silhouette placement still does not land on the target robot (its overlay is off, the region is the wrong
+  robot, or carving fails), do NOT apply it and do NOT stop: the observed robot pose is not required for the scene.
+  Leave scene graph `photo_robot.base` unset (remove a wrong one you applied in this derivative session, keeping the
+  log) and continue. The placements stage then gives the robot upstream's inferred standpoint at the task support
+  (`scene.capture.presentation_robot`: "inferred presentation standpoint; no measured robot pose available", from the
+  robot spec's standoff / lateral / yaw ranges; or `apps/placements.py` with `--robot-execution`), and export_usd puts
+  the robot there (`real_base: false`). This is still "the robot we found": the same RB-Y1 + DG-5F model, standing at a
+  working position in front of the support, not at its filmed spot.
 - Review S1 honestly as what it is: scale `robot_parts` (URDF base width, one photo) or `prior`, not verified by a
-  board or a passing CAD fit; robot base from silhouettes, a few cm. The rest of the
-  pipeline (S2-S6, objects, support, physics, delivery) keeps all its gates.
+  board or a passing CAD fit; robot base from silhouettes (a few cm) or not observed (inferred standpoint). An
+  unobserved robot pose is a disclosed limitation, not a reason to block. The rest of the
+  pipeline (S2-S6, objects, support, physics, delivery) keeps all its gates; finish through S6 and write scene.usdz.
 - In summary.md (Korean), decisions.md and result.json notes state plainly which scale was used: 크기는 URDF 베이스
   폭 비교(robot_parts, 사진 한 장, 깊이 모델 대비 비율) 또는 깊이 모델 추정, 둘 다 보드만큼 검증되지 않음,
-  로봇 위치는 영상 속 로봇 실루엣에서 추정(수 cm 오차 가능), the earlier robot CAD fit abstained (its IoU and view
+  로봇 위치는 영상 속 로봇 실루엣에서 추정(수 cm 오차 가능) 또는 실루엣 배치가 맞지 않아 작업대 앞 추정 작업 위치
+  (촬영된 실제 위치 아님, 얼마나 어긋났었는지 함께), the earlier robot CAD fit abstained (its IoU and view
   count), and that a ChArUco board video would give a verified metre. A metric_scale claim is not made.
 """
 ROBOT_SCALE_NOTE = """\
