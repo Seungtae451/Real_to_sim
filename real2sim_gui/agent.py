@@ -677,7 +677,7 @@ class Manager:
             if scale_ref is not None and scale_ref not in SCALE_NOTES:
                 raise ValueError("크기 기준")
             if followup is not None:
-                prompt = followup_text(followup, scale_ref)
+                prompt = followup_text(followup, scale_ref, r.dir)
                 if scale_ref:
                     r.meta["request"]["scale_ref"] = scale_ref
             else:
@@ -889,12 +889,22 @@ APPROX_SCALE_NOTE = """\
   task), not the second RB-Y1, a cart or a wheel: look at qa/splat/robot_carve.png and robot_carve_frames.jpg. If the
   wrong one wins, use robot masks that hold only the target robot (a new mask `--suffix` revision; the target-only
   labels made for the robot fit are fine) or a smaller `--reach` that leaves the other robot out, and say which.
+- If the silhouette placement still does not land on the target robot (its overlay is off, the region is the wrong
+  robot, or carving fails), do NOT apply it and do NOT stop: the observed robot pose is not required for the scene.
+  Leave scene graph `photo_robot.base` unset (remove a wrong one you applied in this derivative session, keeping the
+  log) and continue. The placements stage then gives the robot upstream's inferred standpoint at the task support
+  (`scene.capture.presentation_robot`: "inferred presentation standpoint; no measured robot pose available", from the
+  robot spec's standoff / lateral / yaw ranges; or `apps/placements.py` with `--robot-execution`), and export_usd puts
+  the robot there (`real_base: false`). This is still "the robot we found": the same RB-Y1 + DG-5F model, standing at a
+  working position in front of the support, not at its filmed spot.
 - Review S1 honestly as what it is: scale `robot_parts` (URDF base width, one photo) or `prior`, not verified by a
-  board or a passing CAD fit; robot base from silhouettes, a few cm. The rest of the
-  pipeline (S2-S6, objects, support, physics, delivery) keeps all its gates.
+  board or a passing CAD fit; robot base from silhouettes (a few cm) or not observed (inferred standpoint). An
+  unobserved robot pose is a disclosed limitation, not a reason to block. The rest of the
+  pipeline (S2-S6, objects, support, physics, delivery) keeps all its gates; finish through S6 and write scene.usdz.
 - In summary.md (Korean), decisions.md and result.json notes state plainly which scale was used: 크기는 URDF 베이스
   폭 비교(robot_parts, 사진 한 장, 깊이 모델 대비 비율) 또는 깊이 모델 추정, 둘 다 보드만큼 검증되지 않음,
-  로봇 위치는 영상 속 로봇 실루엣에서 추정(수 cm 오차 가능), the earlier robot CAD fit abstained (its IoU and view
+  로봇 위치는 영상 속 로봇 실루엣에서 추정(수 cm 오차 가능) 또는 실루엣 배치가 맞지 않아 작업대 앞 추정 작업 위치
+  (촬영된 실제 위치 아님, 얼마나 어긋났었는지 함께), the earlier robot CAD fit abstained (its IoU and view
   count), and that a ChArUco board video would give a verified metre. A metric_scale claim is not made.
 """
 ROBOT_SCALE_NOTE = """\
@@ -903,10 +913,11 @@ ROBOT_SCALE_NOTE = """\
   that the robot masks pick up, that is an identity/occlusion mistake of the labels: reject those frames through
   `observations.rejected_frames` with a reason read from the raw image (never chosen from CAD fit errors), and
   add independent occluder prompts (for example cart, cart wheel) through `observations.occluder_prompts`. Never lower
-  a threshold. If fewer than 8 clean views of the target robot remain, stop with BLOCKED.md that says, in Korean,
-  how to re-shoot: the target robot whole and unoccluded from at least 8 different directions, the other robot out
-  of frame or covered, or a ChArUco board (docs/charuco_board_A4.pdf or _A3.pdf, printed at 100 %) on the task
-  surface with 크기 기준 = 보드 in the GUI.
+  a threshold. If fewer than 8 clean views of the target robot remain, or the fit abstains, do not stop: keep the
+  abstained attempt as it is and finish the scene by the approximate-scale rules below (the fallback). In summary.md
+  say, in Korean, that the scale is not verified and how to re-shoot for a verified one: the target robot whole and
+  unoccluded from at least 8 different directions, the other robot out of frame or covered, or a ChArUco board
+  (docs/charuco_board_A4.pdf or _A3.pdf, printed at 100 %) on the task surface with 크기 기준 = 보드 in the GUI.
 """
 
 
@@ -915,18 +926,28 @@ ROBOT_SCALE_NOTE = """\
 def scale_note(ref):
     """The prompt's scale evidence lines for the 크기 기준 choice."""
     ref = ref if ref in SCALE_NOTES else "auto"
-    extra = "" if ref in BOARDS else APPROX_SCALE_NOTE if ref == "approx" else ROBOT_SCALE_NOTE
+    extra = ("" if ref in BOARDS else APPROX_SCALE_NOTE if ref == "approx" else
+             ROBOT_SCALE_NOTE + "Approximate-scale fallback, only after the robot fit above cannot pass:\n"
+             + APPROX_SCALE_NOTE)
     return SCALE_NOTES[ref] + ("\n" + extra.rstrip() if extra else "")
 
 
-def followup_text(text, scale_ref=None):
+def keep_going_rule(run="<run folder>"):
+    """Step 6 of prompt_template.md (keep going until a scene exists), for follow-ups of older conversations."""
+    tpl = (HERE / "prompt_template.md").read_text("utf-8")
+    m = re.search(r"^6\. .*?(?=^7\. )", tpl, re.S | re.M)
+    return m.group(0).replace("{r2w}", str(R2W)).replace("{run}", str(run)).strip() if m else ""
+
+
+def followup_text(text, scale_ref=None, run="<run folder>"):
     """A follow-up prompt; with a new 크기 기준 (scale_ref) its rules come first, as the person's own choice."""
     text = (text or "").strip()
     if scale_ref:
         head = (f"The person changed 크기 기준 (scale evidence) in the GUI for this same task: "
                 f"{scale_note(scale_ref)}\nThis replaces the earlier scale rules of this conversation"
                 + (" (including any stop for too few robot views)" if scale_ref == "approx" else "") + ". "
-                "Continue from where the task stopped, using the existing work where the repository allows it.")
+                "Continue from where the task stopped, using the existing work where the repository allows it.\n"
+                "The person also changed how a stop is handled; step 6 of the task now reads:\n" + keep_going_rule(run))
         text = head + ("\n\nThe person also wrote:\n" + text if text else "")
     return ("The person added this instruction in the GUI (may be Korean). Continue the same task with it, "
             "and update the deliverables in the output folder:\n\n" + text)

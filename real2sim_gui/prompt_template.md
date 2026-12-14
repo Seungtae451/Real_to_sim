@@ -45,9 +45,21 @@ runs in NVIDIA Isaac Sim ({profile} profile of this repository).
 5. Do not use sudo, do not install system packages or drivers, and do not modify files outside `{r2w}` and `{run}`
    (tool caches are fine). Installing Python packages into `{r2w}`'s own environments is allowed only when a repository
    skill or setup script says so.
-6. If something required is missing (Blender, bubblewrap, the Isaac Sim runtime, a GPU, the metric pipeline
-   environment, model weights) or keeps failing, stop. Write `{run}/output/BLOCKED.md` in Korean with what is missing,
-   the exact error, and the command the person should run to fix it. Then write `result.json` and finish.
+6. Keep going until a scene exists. The person wants this run to think for itself and finish with a scene, and allows
+   small changes along the way: when a step fails or a check rejects a result, find the cause and work around it
+   yourself instead of stopping, for example: rerun with other documented options or parameters (frame times, mask
+   prompts and revisions, search ranges, a smaller or larger budget), take another documented route or fallback
+   (another scale source, an inferred robot standpoint, a simpler background, `quick` instead of `metric`), make a
+   derivative session, or make a small fix to code under `{r2w}` or `{run}` (a crash, an API change, a wrong path;
+   record each one with its reason in `{run}/output/decisions.md`). Choose the next try from the evidence, not at
+   random, and drop what does not help. Rule 4 still holds: a fallback is disclosed as a fallback, never written up as
+   a pass. Delivering a scene with stated limitations (`"status": "partial"` when a claim could not be shown) is
+   better than no scene.
+   Stop only when no scene at all can be built here: something required is missing from this machine (Blender,
+   bubblewrap, the Isaac Sim runtime, a GPU, the metric pipeline environment, model weights, disk space) and you cannot
+   install it within rule 5, or every route has been tried. Then write `{run}/output/BLOCKED.md` in Korean with what is
+   missing, what you tried, the exact error, and the command the person should run to fix it. Then write
+   `result.json` and finish.
 7. Keep the person informed through short plain-text status lines in your replies (they are shown live in the GUI).
 
 ## Deliverable (write these before you finish)

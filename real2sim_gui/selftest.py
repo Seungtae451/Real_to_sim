@@ -212,7 +212,7 @@ def run():
         args = json.loads((tmp / "args.jsonl").read_text().splitlines()[-1])
         pa = args[args.index("-p") + 1]
         check(args[args.index("--resume") + 1] == "sess-resumed" and '"scale": "prior"' in pa and "robot_carve" in pa
-              and "never apply, edit" in pa and "8 labelled views" not in pa
+              and "never apply, edit" in pa and "8 labelled views" not in pa and "Keep going until a scene exists" in pa
               and json.loads((agent.RUNS / rid / "run.json").read_text())["request"]["scale_ref"] == "approx",
               "approx follow-up: prior scale + carved robot, request updated")
         s, d, _ = req(port, "POST", "/api/followup", {"id": rid, "text": "", "scale_ref": "metre"})
@@ -314,6 +314,7 @@ def run():
               and runner["argv"][0].endswith("/real2sim/scripts/run_isaac_lab3.sh")
               and "physx_particle_cloth" not in runner["capabilities"] and "particle_field" in runner["capabilities"],
               "6.2 prompt and scene runner")
+        check("Approximate-scale fallback" in prompt and "do not stop" in prompt, "prompt: robot fit falls back to approx")
         check("rejected_frames" in prompt and "charuco_board_A4.pdf" in prompt and "{" not in prompt.split("## Inputs")[1][:2000],
               "prompt: scale evidence note (auto) with the robot-identity rules")
         r0 = gui.APP["mgr"].get(rid)
@@ -327,7 +328,9 @@ def run():
         r0.meta["request"]["scale_ref"] = "approx"
         r0.meta["request"]["metric_scale"] = True
         pb = gui.APP["mgr"].build_prompt(r0, st)
-        check('"scale": "prior"' in pb and '"scale": "robot_parts"' in pb and "robot_carve" in pb and "at least 8 labelled views" not in pb
+        check("Keep going until a scene exists" in pb and "Approximate-scale fallback" not in pb, "prompt: keep going to a scene; approx has no fallback header")
+        check('"scale": "prior"' in pb and '"scale": "robot_parts"' in pb and "robot_carve" in pb
+              and "presentation_robot" in pb and "at least 8 labelled views" not in pb
               and "metric_scale" not in pb.split("Claims that must have positive evidence:")[1].splitlines()[0],
               "prompt: approx scale (prior, robot from silhouettes, no metric claim)")
         r0.meta["request"]["metric_scale"] = False
