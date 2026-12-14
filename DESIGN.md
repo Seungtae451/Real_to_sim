@@ -41,6 +41,12 @@ Image_Augmentation_GUI, Supermimic_GUI).
   launcher, /isaac-sim, /opt, Isaac Lab `_isaac_sim`, ISAACSIM_PATH) and for pip `isaacsim` in conda / venv envs; the
   setting wins, else the first found of the selected Isaac Sim version (envs/isaac62 first under 6.2).
   `/api/isaac/find` lists them; `/api/open_isaac` without a run starts it empty.
+- Remote viewing (`isaac_view`: auto | window | stream). Over SSH a Kit window lands on the server's own display or a
+  forwarded X display that cannot carry the RTX/Vulkan viewport. Stream mode runs `open_in_isaac.py --stream`:
+  `SimulationApp(headless=True, hide_ui=False)` + `omni.kit.livestream.app` (WebRTC, TCP 49100 signaling, UDP 47998
+  media, `primaryStream/publicIp` = the address the SSH login reached, from `SSH_CONNECTION`). Auto = stream when the
+  GUI runs inside an SSH login or without DISPLAY. `scripts/view_scene.sh` is the terminal entry; `--vnc` is the
+  TCP-only fallback (Xvnc, or Xvfb + x11vnc, bound to 127.0.0.1, viewed through MobaXterm's SSH-gateway VNC).
 - Isaac Sim 6.2 profile (`isaac_profile`: auto | 5.1 | 6.2; auto = 6.2 when envs/isaac62 exists). For PCs where
   5.1's RTX renderer crashes with a newer driver. `scripts/setup_isaac62.sh` (`setup.sh --isaac62`) builds a
   repository-local uv env envs/isaac62 (Python 3.12, isaacsim[all,extscache]==6.2.0.0 + isaaclab==3.0.0 with Isaac

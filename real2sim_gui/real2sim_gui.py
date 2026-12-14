@@ -228,13 +228,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not cmd:
                     raise ValueError("이 PC에서 Isaac Sim을 찾지 못했습니다. 설정의 '결과 보기용 Isaac Sim'에 "
                                      "python.sh 경로를 넣어 주세요.")
+                stream = "--stream" in cmd
+                if stream and agent.port_in_use(49100):
+                    raise ValueError("이미 스트리밍 중인 Isaac Sim이 있습니다 (포트 49100). 스트림 화면에서 File > Exit로 "
+                                     "끄고 다시 누르세요. 한 번에 하나만 볼 수 있습니다.")
                 logpath.parent.mkdir(parents=True, exist_ok=True)
                 log = open(logpath, "a")
                 env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
                 env.setdefault("OMNI_KIT_ACCEPT_EULA", "YES")   # a pip Isaac Sim would wait for a typed EULA answer
                 APP["viewers"].append(subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env,
                                                        start_new_session=True))
-                return self.reply({"ok": True, "command": " ".join(cmd)})
+                msg = ""
+                if stream:
+                    ip = cmd[cmd.index("--public-ip") + 1]
+                    msg = (f"원격 보기(스트리밍)로 켭니다. 내 PC의 'Isaac Sim WebRTC Streaming Client'에서 {ip} 로 "
+                           f"Connect 하세요 (1~2분 뒤, 처음엔 더 걸림). 기록: {logpath}")
+                return self.reply({"ok": True, "command": " ".join(cmd), "stream": stream, "message": msg})
             self.reply({"error": "Not found"}, 404)
         except Exception as exc:  # noqa: BLE001 - shown in the page
             self.reply({"error": f"{type(exc).__name__}: {exc}"}, 400)

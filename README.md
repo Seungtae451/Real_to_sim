@@ -86,6 +86,7 @@ bash scripts/run_gui.sh          # 브라우저에서 http://127.0.0.1:7880/ 이
 ```
 
 - **원격 서버**라면 내 PC에서 `ssh -N -L 7880:127.0.0.1:7880 <사용자>@<서버>` 후 `http://localhost:7880/`을 엽니다. 영상은 브라우저에 끌어 놓으면 서버로 올라갑니다.
+- 원격 서버에서 만든 장면을 **Isaac Sim 화면으로 보려면** `bash scripts/view_scene.sh runs/<작업>/output/scene.usdz` 후 내 PC의 Isaac Sim WebRTC Streaming Client로 서버 주소에 연결합니다 (MobaXterm X11로는 안 보임, [매뉴얼 8.1](docs/MANUAL.md#81-sshmobaxterm로-접속한-서버에서-보기)).
 - **회사망**이라면 `PYPI_MIRROR=https://<미러>/.../simple`, `SSL_CERT_FILE=/path/ca.pem`을 앞에 붙여 `setup.sh`를 실행합니다.
 - **Isaac Lab 2.3을 이미 설치한 PC**는 docker 대신 GUI 설정에서 **Isaac 실행 방식 = local**과 **Isaac Lab 경로**를 넣습니다.
 - **Isaac Sim 5.1이 안 뜨는 PC**(새 드라이버에서 RTX 렌더러가 죽는 경우)는 `bash scripts/setup.sh --isaac62`로 Isaac Sim 6.2를 이 폴더(`envs/isaac62`)에만 설치해서 씁니다. 다른 Isaac Sim·Python과 섞이지 않습니다 ([매뉴얼 2.6절](docs/MANUAL.md#26-isaac-sim-62-51이-안-뜨는-pc)).

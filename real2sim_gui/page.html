@@ -185,6 +185,7 @@ video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-ra
    <div class="sf"><span>Isaac 이미지</span><input id="s_image" spellcheck="false"></div>
    <div class="sf"><span>Isaac Lab 경로</span><input id="s_labroot" placeholder="local일 때: /path/to/IsaacLab" spellcheck="false"></div>
    <div class="sf"><span>결과 보기용 Isaac Sim</span><input id="s_ipy" placeholder="비우면 자동으로 찾음 (python.sh 또는 isaacsim이 깔린 python)" spellcheck="false" list="ipylist"><datalist id="ipylist"></datalist></div>
+   <div class="sf"><span>결과 보기 방식</span><select id="s_view" title="SSH(MobaXterm 등)로 접속한 서버에서는 창이 서버 모니터에 뜨므로 스트리밍으로 봅니다"><option value="auto">자동 (SSH 접속이면 스트리밍)</option><option value="window">이 컴퓨터에 창 띄우기</option><option value="stream">원격 보기 (WebRTC 스트리밍)</option></select></div>
    <div class="row"><button id="findisaac" title="이 PC에서 Isaac Sim 설치 위치를 찾습니다">Isaac Sim 찾기</button><button id="launchisaac" title="찾은 Isaac Sim을 빈 화면으로 켭니다">Isaac Sim 켜기</button></div>
    <div class="note" id="isaacfound"></div>
    <div class="sf"><span>비용 상한 (USD)</span><input id="s_budget" type="number" min="0" step="1" placeholder="0 = 제한 없음" title="에이전트를 한 번 실행할 때 쓸 수 있는 최대 API 비용"></div>
@@ -214,7 +215,7 @@ function render(){
  if(!$('#model').options.length)opts($('#model'),S.models);$('#model').value=S.settings.model;
  if(!$('#robot').options.length){opts($('#robot'),S.robots,S.robots.some(r=>r[0]==='rby1_dg5f')?'rby1_dg5f':'vega_1p_sharpa');opts($('#goal'),S.goals,'scene');opts($('#route'),S.routes,'auto');}
  const st=S.settings;$('#s_blender').value=st.blender;$('#s_profile').value=st.isaac_profile||'auto';$('#s_runtime').value=st.isaac_runtime;$('#s_image').value=st.isaac_image;
- $('#s_labroot').value=st.isaaclab_root;$('#s_ipy').value=st.isaac_python;$('#s_budget').value=st.max_budget_usd||'';
+ $('#s_labroot').value=st.isaaclab_root;$('#s_ipy').value=st.isaac_python;$('#s_view').value=st.isaac_view||'auto';$('#s_budget').value=st.max_budget_usd||'';
  $('#rootnote').textContent='';
  renderRuns();renderChecks();
 }
@@ -335,7 +336,7 @@ function renderResults(j){
  box.querySelectorAll('.md').forEach((x,i)=>{if(mdTops[i])x.scrollTop=mdTops[i];});
  box.querySelectorAll('details').forEach((x,i)=>{if(opened[i])x.open=true;});
  if(side)side.scrollTop=sideTop;
- document.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{try{const x=await api('/api/open_isaac',{id:r.id,rel:b.dataset.open});toast('Isaac Sim을 여는 중: '+x.command,'good');}catch(e){toast(e.message,'err');}});
+ document.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{try{const x=await api('/api/open_isaac',{id:r.id,rel:b.dataset.open});toast(x.message||('Isaac Sim을 여는 중: '+x.command),'good');}catch(e){toast(e.message,'err');}});
  $('#delbtn').onclick=async()=>{if(!confirmDelete(r))return;try{const x=await api('/api/delete',{id:r.id});S.runs=x.runs;showForm();toast('삭제했습니다.');}catch(e){toast(e.message,'err');}};
 }
 let delArm=null;
@@ -357,13 +358,13 @@ $('#key').onkeydown=e=>{if(e.key==='Enter')$('#keybtn').click();};
 $('#verifybtn').onclick=async()=>{toast('인증 확인 중…');try{const j=await api('/api/key/verify',{key:$('#key').value});
  toast(j.message,j.ok?'good':'err');if(j.ok&&j.models.length&&$('#model').value.startsWith('claude-')&&!j.models.includes($('#model').value))toast(j.message+' · 단, 선택한 모델이 목록에 없습니다.','err');}catch(e){toast(e.message,'err');}};
 function settingsBody(){return{model:$('#model').value,blender:$('#s_blender').value,isaac_profile:$('#s_profile').value,isaac_runtime:$('#s_runtime').value,isaac_image:$('#s_image').value,
- isaaclab_root:$('#s_labroot').value,isaac_python:$('#s_ipy').value,max_budget_usd:+$('#s_budget').value||0};}
+ isaaclab_root:$('#s_labroot').value,isaac_python:$('#s_ipy').value,isaac_view:$('#s_view').value,max_budget_usd:+$('#s_budget').value||0};}
 $('#findisaac').onclick=async()=>{toast('Isaac Sim을 찾는 중…');try{const j=await api('/api/isaac/find',{});
  $('#ipylist').innerHTML=j.found.map(([p,l])=>`<option value="${esc(p)}">${esc(l)}</option>`).join('');
  $('#isaacfound').innerHTML=j.found.length?j.found.map(([p,l])=>`<div><a href="#" data-ipy="${esc(p)}">${esc(l)}</a></div>`).join('')+'<div>누르면 그 경로를 씁니다. 비워 두면 맨 위 것을 씁니다.</div>':'찾지 못했습니다. Isaac Sim 5.1 설치 폴더의 python.sh 경로를 직접 넣어 주세요.';
  document.querySelectorAll('[data-ipy]').forEach(a=>a.onclick=e=>{e.preventDefault();$('#s_ipy').value=a.dataset.ipy;$('#savesettings').click();});
  toast(j.found.length?`Isaac Sim ${j.found.length}개를 찾았습니다.`:'Isaac Sim을 찾지 못했습니다.',j.found.length?'good':'err');}catch(e){toast(e.message,'err');}};
-$('#launchisaac').onclick=async()=>{try{const x=await api('/api/open_isaac',{});toast('Isaac Sim을 켜는 중 (처음엔 1~2분 걸립니다): '+x.command,'good');}catch(e){toast(e.message,'err');}};
+$('#launchisaac').onclick=async()=>{try{const x=await api('/api/open_isaac',{});toast(x.message||('Isaac Sim을 켜는 중 (처음엔 1~2분 걸립니다): '+x.command),'good');}catch(e){toast(e.message,'err');}};
 $('#savesettings').onclick=async()=>{try{S=await api('/api/settings',{settings:settingsBody()});render();toast('설정을 저장했습니다.','good');}catch(e){toast(e.message,'err');}};
 $('#model').onchange=$('#savesettings').onclick;
 $('#chkbtn').onclick=async()=>{try{S=await api('/api/checks',{});renderChecks();}catch(e){toast(e.message,'err');}};
