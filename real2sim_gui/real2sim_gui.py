@@ -204,9 +204,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"ok": True, "runs": mgr.list()})
             if path == "/api/followup":
                 text = (req.get("text") or "").strip()
-                if not text:
+                scale_ref = req.get("scale_ref") or None
+                if not text and not scale_ref:
                     raise ValueError("추가 지시를 적어 주세요.")
-                mgr.start(req["id"], s, followup=text)
+                mgr.start(req["id"], s, followup=text, scale_ref=scale_ref)
                 return self.reply({"ok": True, "runs": mgr.list()})
             if path == "/api/stop":
                 mgr.stop(req["id"])

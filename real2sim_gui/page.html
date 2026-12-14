@@ -150,7 +150,8 @@ video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-ra
      <option value="auto">자동 (에이전트가 영상을 보고 판단)</option>
      <option value="board_a4">ChArUco 보드 A4 (docs/charuco_board_A4.pdf를 A4 100%로 인쇄)</option>
      <option value="board">ChArUco 보드 A3 (docs/charuco_board_A3.pdf를 A3 100%로 인쇄)</option>
-     <option value="robot">로봇 모델을 영상 속 로봇에 맞춤 (로봇 전체가 8개 이상 시점에서 보여야 함)</option></select></div>
+     <option value="robot">로봇 모델을 영상 속 로봇에 맞춤 (로봇 전체가 8개 이상 시점에서 보여야 함)</option>
+     <option value="approx">근사: 깊이 모델 크기 + 영상 속 로봇 위치 (크기 검증 안 됨, 재촬영 없이 진행)</option></select></div>
     <div class="f" style="margin-top:8px"><span>추가 지시 (선택)</span><textarea id="extra" rows="2" placeholder="예: 의자는 빼고, 서랍은 열리게 관절로 만들어 줘."></textarea></div>
     <div class="row" style="margin-top:10px"><button class="primary" id="startbtn" style="flex:1">시뮬레이션 만들기 시작</button></div>
     <div class="note" id="readynote" style="margin-top:6px"></div>
@@ -164,6 +165,7 @@ video,.pv img{display:block;width:100%;max-height:34vh;background:#000;border-ra
    <div class="bar">
     <textarea id="follow" placeholder="에이전트에게 추가 지시 (예: 컵을 조금 더 크게, 선반을 벽에 붙여 줘) — Ctrl+Enter"></textarea>
     <button class="primary" id="followbtn">이어서 실행</button>
+    <button id="approxbtn" title="로봇 맞춤 기준(8개 시점, IoU 0.85)을 못 넘어 멈춘 작업을 재촬영 없이 계속합니다. 크기는 깊이 모델 추정(검증 안 됨), 로봇 위치는 영상 속 로봇의 실루엣에서 잡습니다.">찾은 로봇으로 계속</button>
     <button id="rerunbtn" title="처음부터 다시 실행 (같은 입력)">다시 시작</button>
     <button class="danger" id="stopbtn">중지</button>
    </div>
@@ -295,7 +297,7 @@ function appendEvents(evs){
  if(atBottom||evs.length>20)log.scrollTop=log.scrollHeight;}
 function renderRun(j,first){
  const r=j.run,run=r.running;
- $('#stopbtn').disabled=!run;$('#followbtn').disabled=run||!r.session_id;$('#rerunbtn').disabled=run;
+ $('#stopbtn').disabled=!run;$('#followbtn').disabled=run||!r.session_id;$('#approxbtn').disabled=run||!r.session_id;$('#rerunbtn').disabled=run;
  const tok=r.tokens_in?` · 토큰 입력 ${(r.tokens_in/1e6).toFixed(2)}M / 출력 ${((r.tokens_out||0)/1e3).toFixed(0)}k`:'';
  $('#stats').textContent=`${STATUS[r.status]||r.status} · 모델 ${r.model_used||r.model} · 시작 ${r.started||'-'}${r.turns!=null?' · 턴 '+r.turns:''}${r.cost_total?' · 누적 비용 $'+Number(r.cost_total).toFixed(2):''}${tok}  ·  폴더 runs/${r.id}`;
  // media: input video + previews
@@ -342,6 +344,9 @@ function confirmDelete(r){ // two clicks instead of a blocking dialog
 $('#stopbtn').onclick=async()=>{try{await api('/api/stop',{id:cur});toast('중지 요청을 보냈습니다.');}catch(e){toast(e.message,'err');}};
 $('#followbtn').onclick=async()=>{const t=$('#follow').value.trim();if(!t)return toast('추가 지시를 적어 주세요.','err');
  try{await api('/api/followup',{id:cur,text:t});$('#follow').value='';stopPoll();poll(false);toast('이어서 실행합니다.','good');}catch(e){toast(e.message,'err');}};
+$('#approxbtn').onclick=async()=>{
+ if(!confirm('찾은 로봇으로 계속할까요?\n\n크기는 깊이 모델(MoGe-2 등)이 추정한 값이고 검증되지 않습니다. 로봇 위치는 영상 속 로봇의 실루엣에서 잡습니다 (수 cm 오차 가능). 결과 요약에 그렇게 적힙니다.\n추가 지시 칸에 적은 내용도 함께 보냅니다.'))return;
+ try{await api('/api/followup',{id:cur,text:$('#follow').value.trim(),scale_ref:'approx'});$('#follow').value='';stopPoll();poll(false);toast('찾은 로봇으로 이어서 실행합니다.','good');}catch(e){toast(e.message,'err');}};
 $('#follow').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('#followbtn').click();};
 $('#rerunbtn').onclick=async()=>{try{await api('/api/start',{id:cur});stopPoll();poll(false);toast('처음부터 다시 실행합니다.','good');}catch(e){toast(e.message,'err');}};
 

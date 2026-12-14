@@ -202,6 +202,22 @@ def run():
         check(args[args.index("--resume") + 1] == "sess-1" and "컵을 더 크게" in args[args.index("-p") + 1], "follow-up uses --resume")
         check(st["run"]["cost_total"] == 0.24, "cost accumulates over turns")
 
+        # 찾은 로봇으로 계속: the follow-up switches 크기 기준 to approx (upstream `prior` + silhouette placement)
+        s, d, _ = req(port, "POST", "/api/followup", {"id": rid, "text": "", "scale_ref": "approx"})
+        check(s == 200, "approx follow-up started without text")
+        st = wait_status(port, rid, "done")
+        args = json.loads((tmp / "args.jsonl").read_text().splitlines()[-1])
+        pa = args[args.index("-p") + 1]
+        check(args[args.index("--resume") + 1] == "sess-resumed" and '"scale": "prior"' in pa and "robot_carve" in pa
+              and "never apply, edit" in pa and "8 labelled views" not in pa
+              and json.loads((agent.RUNS / rid / "run.json").read_text())["request"]["scale_ref"] == "approx",
+              "approx follow-up: prior scale + carved robot, request updated")
+        s, d, _ = req(port, "POST", "/api/followup", {"id": rid, "text": "", "scale_ref": "metre"})
+        check(s != 200, "unknown 크기 기준 refused")
+        s, d, _ = req(port, "POST", "/api/followup", {"id": rid, "text": ""})
+        check(s != 200, "empty follow-up refused")
+        gui.APP["mgr"].get(rid).meta["request"]["scale_ref"] = "auto"
+
         # subscription token (claude setup-token): no --bare, CLAUDE_CODE_OAUTH_TOKEN instead of ANTHROPIC_API_KEY
         def last_run():
             lines = (tmp / "args.jsonl").read_text().splitlines()
@@ -305,6 +321,13 @@ def run():
         pb = gui.APP["mgr"].build_prompt(r0, st)
         check('"squares_x": 9, "squares_y": 6' in pb and "charuco_board_A4.pdf" in pb and "rejected_frames" not in pb,
               "prompt: A4 board (9 x 6 x 30 mm) scale evidence")
+        r0.meta["request"]["scale_ref"] = "approx"
+        r0.meta["request"]["metric_scale"] = True
+        pb = gui.APP["mgr"].build_prompt(r0, st)
+        check('"scale": "prior"' in pb and "robot_carve" in pb and "at least 8 labelled views" not in pb
+              and "metric_scale" not in pb.split("Claims that must have positive evidence:")[1].splitlines()[0],
+              "prompt: approx scale (prior, robot from silhouettes, no metric claim)")
+        r0.meta["request"]["metric_scale"] = False
         r0.meta["request"]["scale_ref"] = "auto"
         agent.ENV_LOCAL.parent.mkdir(parents=True)
         agent.ENV_LOCAL.write_text("SCENE_RECONSTRUCTION_X=1\nISAAC_PYTHON=/old/isaac51/python.sh\n")
