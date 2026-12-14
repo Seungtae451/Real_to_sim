@@ -1,0 +1,7 @@
+{
+ "_note": "Rigid parts of the real RB-Y1 whose width is known, in upstream's configs/robots/scale_refs format (recon.multiview, twin.json scale `robot_parts`): SAM 3 prompts and the part's left-right width in metres as the robot faces the camera. Computed from this repository's official URDF meshes (model_v1.2.urdf; the DG-5F hand version has the same base). Only the wheeled base is used: it is fixed to the robot's base frame, so its width holds in any pose. The head (pan + tilt joints) and the torso (torso_5 yaw) change their left-right width with the pose and are left out. `front_to_origin`: the base body's front face lies this far ahead of the base frame.",
+ "parts": [
+  {"prompts": ["mobile robot base", "robot base", "wheeled robot base"], "width": 0.58, "front_to_origin": 0.304,
+   "_source": "rby1 meshes/base.dae: x -0.335..0.304, y -0.2595..0.2595, z 0..0.358 m; wheels (WHEEL.dae, 0.05 m wide, r 0.1 m) at y +-0.265 stick out to y +-0.29, so the base seen from the front with its wheels is 0.58 m wide (the body alone 0.519 m)"}
+ ]
+}

@@ -2,6 +2,7 @@
  "id": "rby1",
  "label": "Rainbow RB-Y1 (기본 그리퍼)",
  "urdf": "model_v1.2.urdf",
+ "scale_refs": "scale_refs.json",
  "description": "RB-Y1 model A (wheeled), URDF v1.2, stock parallel grippers. model.urdf (v1.0) and model_v1.1.urdf are kept too.",
  "source": "https://github.com/RainbowRobotics/rby1-sdk/tree/dc2b2c35cfc41f9dc0a2793540e94ec25566e8a1/models/rby1a/urdf",
  "license": "Apache-2.0 (LICENSE, NOTICE)",

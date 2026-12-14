@@ -63,7 +63,9 @@ Image_Augmentation_GUI, Supermimic_GUI).
 - Follow-ups resume the same Claude session; stop = SIGINT → SIGTERM → SIGKILL on the process group.
 - 크기 기준 (`scale_ref`): `auto`, `board_a4` / `board` (ChArUco, `scale: board`), `robot` (`robot_visual`, its gates
   unchanged), `approx`. `approx` is the person's explicit choice to finish without verified scale: upstream's documented
-  `scale: prior` (depth-model metre, "the report marks the scale unverified") with the pipeline's no-readout robot
+  `scale: robot_parts` (URDF part widths, robots/<id>/scale_refs.json installed to configs/robots/scale_refs/; RB-Y1:
+  the wheeled base, pose-independent) or else `scale: prior` (depth-model metre, "the report marks the scale
+  unverified") with the pipeline's no-readout robot
   placement (`scene.capture.robot_carve` from the target robot's silhouettes), in a derivative session so the
   abstained `robot_visual` attempt stays intact. No gate, threshold or frame selection is changed and no
   `metric_scale` claim is made. The "찾은 로봇으로 계속" button sends a follow-up with `scale_ref: approx`
