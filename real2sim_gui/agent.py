@@ -604,7 +604,8 @@ class Manager:
             isaac_note=ISAAC62_NOTE.format(env=ISAAC62, run=r.dir, patched="applied" if isaac62_patched() else
                                            "NOT applied: run `bash scripts/setup.sh --isaac62` (BLOCKED otherwise)")
             if profile == "6.2" else ISAAC51_NOTE,
-            recon_env=recon_env() or "not installed (metric route unavailable; scripts/setup.sh --full)")
+            recon_env=recon_env() or "not installed (metric route unavailable; scripts/setup.sh --full)",
+            textures=texture_note(), gui=ROOT)
 
     def robot_text(self, rid):
         custom = custom_robots()
@@ -930,6 +931,12 @@ def scale_note(ref):
              ROBOT_SCALE_NOTE + "Approximate-scale fallback, only after the robot fit above cannot pass:\n"
              + APPROX_SCALE_NOTE)
     return SCALE_NOTES[ref] + ("\n" + extra.rstrip() if extra else "")
+
+
+def texture_note():
+    tex = R2W / "real2sim/assets/polyhaven/textures"
+    n = sum(1 for d in tex.glob("*") if (d / "diff.jpg").is_file()) if tex.is_dir() else 0
+    return f"{n} texture sets" if n else "NONE yet"
 
 
 def keep_going_rule(run="<run folder>"):

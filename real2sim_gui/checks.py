@@ -156,6 +156,11 @@ def metric_checks(deep=False):
     out.append(item("moge", "MoGe-2 가중치 (microsoft/moge-2-vitl-normal)", have and code == 0, detail,
                     "bash scripts/setup.sh --full  (안 받아지면 model.pt를 브라우저로 받아 "
                     f"{local} 에 저장)", "metric"))
+    tex = r2s / "assets/polyhaven/textures"
+    n_tex = sum(1 for d in tex.glob("*") if (d / "diff.jpg").is_file()) if tex.is_dir() else 0
+    out.append(item("textures", "장면 재질 텍스처 (절차 생성 + Poly Haven)", n_tex > 0,
+                    f"{n_tex}개" if n_tex else "없음 (materials 단계에서 멈춤)",
+                    "bash scripts/setup_assets.sh  (인터넷이 안 되면 --offline)", "metric"))
     sam3 = hf_cached("facebook/sam3")
     out.append(item("sam3", "SAM 3 가중치 (facebook/sam3, 승인 필요)", sam3, "Hugging Face 캐시에 있음" if sam3 else "없음",
                     "huggingface.co/facebook/sam3 에서 접근 요청 → "
