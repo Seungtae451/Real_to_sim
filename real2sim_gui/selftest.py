@@ -360,6 +360,23 @@ def run():
         agent.save_settings({"isaac_profile": "auto"})
         shutil.rmtree(agent.ISAAC62)
 
+        # viewing a result from a PC logged in over SSH (MobaXterm): WebRTC stream instead of a window on the server
+        ssh = {"SSH_CONNECTION": "10.1.2.3 51000 10.9.8.7 22", "DISPLAY": "localhost:10.0"}
+        st = {"isaac_python": "/x/python.sh", "isaac_view": "auto"}
+        cmd = agent.isaac_open_command(st, rd / "output/scene.usda", ssh)
+        check(cmd[-3:] == ["--stream", "--public-ip", "10.9.8.7"], "SSH login: result streamed, address = SSH server")
+        check("--stream" not in agent.isaac_open_command(st, None, {"DISPLAY": ":0"}), "desktop session: window")
+        check("--stream" in agent.isaac_open_command(st, None, {}), "no display: stream")
+        check("--stream" not in agent.isaac_open_command(dict(st, isaac_view="window"), None, ssh), "window forced")
+        agent.save_settings({"isaac_view": "stream"})
+        check(agent.load_settings()["isaac_view"] == "stream", "view mode saved")
+        try:
+            agent.save_settings({"isaac_view": "x"})
+            check(False, "bad view mode refused")
+        except ValueError:
+            pass
+        agent.save_settings({"isaac_view": "auto"})
+
         # stop
         s, d, _ = req(port, "POST", "/api/create", {"videos": [str(photo)], "task": "SLOW", "start": True})
         rid2 = json.loads(d)["id"]

@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -129,6 +130,7 @@ DEFAULT_SETTINGS = {
     "isaac_image": "nvcr.io/nvidia/isaac-lab:2.3.0",
     "isaaclab_root": "",
     "isaac_python": "",         # Isaac Sim python.sh (or a python with the isaacsim package) used to open results
+    "isaac_view": "auto",       # auto | window | stream (auto: stream when the GUI runs in an SSH login or has no DISPLAY)
     "claude": "",               # empty: `claude` on PATH or ~/.local/bin/claude
     "max_budget_usd": 30,       # --max-budget-usd per agent launch; 0 = no limit
 }
@@ -156,6 +158,8 @@ def save_settings(new):
             raise ValueError("isaac_runtime")
         elif k == "isaac_profile" and v not in ("auto", "5.1", "6.2"):
             raise ValueError("isaac_profile")
+        elif k == "isaac_view" and v not in ("auto", "window", "stream"):
+            raise ValueError("isaac_view")
         elif k == "model" and v not in dict(MODELS):
             raise ValueError("model")
         else:
@@ -1092,9 +1096,43 @@ def isaac_python(settings):
     return found[0][0] if found else ""
 
 
-def isaac_open_command(settings, usd=None):
+def isaac_view_mode(settings, env=None):
+    """'window' (Isaac Sim's own window on this machine's display) or 'stream' (no window here; WebRTC to the
+    PC the person sits at). Auto picks stream when the GUI was started from an SSH login (MobaXterm etc.), where a
+    window would land on the server's monitor or fail on a forwarded X display, or when there is no display at all."""
+    env = os.environ if env is None else env
+    mode = settings.get("isaac_view") or "auto"
+    if mode in ("window", "stream"):
+        return mode
+    return "stream" if env.get("SSH_CONNECTION") or not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")) else "window"
+
+
+def stream_address(env=None):
+    """The server address a WebRTC client should connect to: the one the SSH login reached, else the default route."""
+    env = os.environ if env is None else env
+    parts = env.get("SSH_CONNECTION", "").split()
+    if len(parts) >= 3 and parts[2] not in ("127.0.0.1", "::1"):
+        return parts[2]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("10.255.255.255", 1))   # sends nothing; picks the outgoing interface
+            return sock.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def port_in_use(port):
+    with socket.socket() as sock:
+        sock.settimeout(0.3)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def isaac_open_command(settings, usd=None, env=None):
     py = isaac_python(settings)
     script = str(HERE / "tools/open_in_isaac.py")
     if not py:
         return None
-    return [py, script] + (["--usd", str(usd)] if usd else [])
+    cmd = [py, script] + (["--usd", str(usd)] if usd else [])
+    if isaac_view_mode(settings, env) == "stream":
+        cmd += ["--stream", "--public-ip", stream_address(env)]
+    return cmd

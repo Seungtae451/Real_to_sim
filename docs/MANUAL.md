@@ -255,6 +255,36 @@ Real2Worlds2Real 문서(`real2sim/docs/scene/twin_pipeline.md`, `skills/twin-cap
 
 아직 `output/`에 복사되지 않은 중간 USD도 결과 칸에 "진행 중 결과"로 보입니다.
 
+### 8.1 SSH(MobaXterm)로 접속한 서버에서 보기
+
+GPU 서버에 MobaXterm 같은 SSH로 접속해 쓰면, Isaac Sim 창은 **서버의 모니터**에 뜨거나(서버에 로그인된 화면이 있을 때) 아무 데도 안 뜹니다.
+MobaXterm의 X11 전달로는 Isaac Sim의 RTX(Vulkan) 화면이 나오지 않습니다. 대신 Isaac Sim을 서버에서 창 없이 켜고 화면을 내 PC로 **스트리밍**합니다.
+
+**방법 1: WebRTC 스트리밍 (권장, 화질과 속도가 좋음)**
+
+1. 내 PC(MobaXterm을 쓰는 PC)에 NVIDIA의 **Isaac Sim WebRTC Streaming Client**를 한 번 설치합니다.
+   [다운로드 페이지](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/installation/download.html#isaac-sim-latest-release)의 Latest Release에 Windows용이 있습니다.
+2. 서버에서 (MobaXterm 터미널):
+   ```bash
+   bash scripts/view_scene.sh runs/<작업>/output/scene.usdz        # 빈 화면: 파일 없이 실행
+   ```
+   또는 GUI의 **Isaac Sim에서 열기** 버튼. 설정의 **결과 보기 방식**이 **자동**이면 GUI를 SSH 접속에서 켰을 때 스트리밍으로 엽니다.
+3. `STREAM READY` 줄이 나오면(처음엔 셰이더 컴파일로 몇 분) 클라이언트의 Server 칸에 스크립트가 알려 준 **서버 주소**(MobaXterm으로 접속한 주소)를 넣고 Connect.
+4. 끄기: 스트림 화면에서 File > Exit, 또는 서버 터미널에서 Ctrl+C. 한 번에 한 명만 접속할 수 있습니다.
+
+필요한 것: 내 PC → 서버로 **TCP 49100, UDP 47998**이 열려 있어야 합니다(같은 사내망이면 보통 열려 있음). SSH 터널로는 UDP가 안 넘어가므로 터널 대신 서버 주소로 바로 연결합니다.
+기록: GUI 버튼은 `runs/<작업>/work/isaac_viewer.log`, 스크립트는 터미널에 나옵니다.
+
+**방법 2: VNC (UDP가 막혀서 방법 1이 검은 화면이거나 연결이 안 될 때)**
+
+서버에 가상 화면을 만들어 Isaac Sim 창을 띄우고, MobaXterm의 VNC로 봅니다. SSH 연결만 쓰므로 방화벽 영향이 없습니다. 방법 1보다 느립니다.
+
+1. 서버에 VNC 서버가 있어야 합니다(한 번, 관리자 권한): `sudo apt install tigervnc-standalone-server` 또는 `sudo apt install xvfb x11vnc`
+2. 서버에서: `bash scripts/view_scene.sh --vnc runs/<작업>/output/scene.usdz`
+3. MobaXterm: **Session > VNC**, Remote hostname `localhost`, Port `5901`, **Network settings > Connect through SSH gateway (jump host)**에 지금 SSH로 접속하는 서버 주소와 사용자를 넣고 OK.
+   VNC는 서버의 127.0.0.1에서만 열리므로 SSH를 거쳐야만 보입니다.
+4. 끄기: Isaac Sim 창을 닫거나 서버 터미널에서 Ctrl+C (VNC 서버도 같이 꺼집니다). 포트를 바꾸려면 `--vnc-port 5902`.
+
 ---
 
 ## 9. 로봇 (RB-Y1 + DG-5F-M)
@@ -392,6 +422,7 @@ robots/             추가한 로봇 URDF (rby1, dg5f, rby1_dg5f, tools/make_rby
 | Blender 다운로드 실패 | `download.blender.org` 접속 확인 후 `bash scripts/setup.sh`, 또는 Blender 4.5를 직접 설치하고 설정에 경로 입력 |
 | bubblewrap 점검 실패 (설치는 됨) | Ubuntu 24.04는 비특권 사용자 네임스페이스가 막혀 있을 수 있습니다: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` |
 | Isaac docker 이미지 없음 | `bash scripts/setup.sh --isaac`. nvcr.io 로그인이 필요하면 `docker login nvcr.io` |
+| SSH(MobaXterm)로 접속했는데 Isaac Sim 창이 내 PC에 안 뜸 (서버 모니터에 뜸) | 8.1절: `bash scripts/view_scene.sh <장면 파일>` 후 WebRTC Streaming Client로 서버 주소에 연결. 검은 화면이면 `--vnc` |
 | Isaac Sim 5.1이 켜지자마자 segfault (RTX 렌더러, 새 드라이버) | 드라이버를 바꾸지 않고 `bash scripts/setup.sh --isaac62`로 6.2를 이 폴더에만 설치 (2.6절). 설정의 **Isaac Sim 버전**이 자동이면 바로 6.2를 씁니다 |
 | MoGe-2 가중치를 받을 수 없음 (`Ruicheng/moge-2-vitl-normal`에 README만 있음) | 모델이 `microsoft/moge-2-vitl-normal`로 옮겨졌습니다. `bash scripts/setup.sh --full`을 다시 실행하면 수정이 적용되고 `model.pt`를 미리 받습니다. Hugging Face가 막혀 있으면 브라우저로 `model.pt`를 받아 `real2worlds2real/real2sim/checkpoints/moge-2-vitl-normal/model.pt`에 두거나 `REAL2SIM_MOGE_MODEL=<model.pt 경로>`를 지정하세요 |
 | S1(미터 스케일 로봇 배치)에서 로봇 맞춤 기권 (실루엣 IoU가 0.85 미만, 잘 맞는 시점이 8장 미만) | 다시 찍거나 ChArUco 보드를 쓰세요 (4장). 기준을 낮추거나 프레임을 골라 빼서 통과시키는 것은 허용되지 않습니다. 같은 로봇이 또 보이거나 카트가 로봇으로 잡힌 프레임은 에이전트가 원본 이미지 근거로 제외할 수 있지만, 깨끗한 시점이 8장 이상 남아야 합니다 |
