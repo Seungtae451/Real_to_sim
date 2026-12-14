@@ -192,6 +192,9 @@ def run():
         check(str(agent.ROOT / "robots/rby1_dg5f/rby1_dg5f.urdf") in p3 and "--robots rby1_dg5f" in p3
               and spec["urdf"]["body"] == str(agent.ROOT / "robots/rby1_dg5f/rby1_dg5f.urdf")
               and spec["arms"]["right"]["tcp_link"] == "rl_dg_palm", "custom robot URDF + spec handed to the agent")
+        refs = json.loads((agent.R2W / "real2sim/configs/robots/scale_refs/rby1_dg5f.json").read_text())
+        check(refs["parts"][0]["width"] == 0.58 and "front_to_origin" in refs["parts"][0],
+              "RB-Y1 URDF base width installed for scale robot_parts")
         req(port, "POST", "/api/delete", {"id": rid3})
 
         # follow-up resumes the session
@@ -324,7 +327,7 @@ def run():
         r0.meta["request"]["scale_ref"] = "approx"
         r0.meta["request"]["metric_scale"] = True
         pb = gui.APP["mgr"].build_prompt(r0, st)
-        check('"scale": "prior"' in pb and "robot_carve" in pb and "at least 8 labelled views" not in pb
+        check('"scale": "prior"' in pb and '"scale": "robot_parts"' in pb and "robot_carve" in pb and "at least 8 labelled views" not in pb
               and "metric_scale" not in pb.split("Claims that must have positive evidence:")[1].splitlines()[0],
               "prompt: approx scale (prior, robot from silhouettes, no metric claim)")
         r0.meta["request"]["metric_scale"] = False

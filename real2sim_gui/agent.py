@@ -86,6 +86,9 @@ def install_robot_spec(robot_id):
     dst = R2W / "real2sim/configs/robots" / f"{robot_id}.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     _write_json(dst, spec)
+    if r.get("scale_refs"):   # URDF-derived part widths for twin.json scale `robot_parts` (recon.multiview)
+        refs = json.loads((Path(r["dir"]) / r["scale_refs"]).read_text("utf-8"))
+        _write_json(dst.parent / "scale_refs" / f"{robot_id}.json", refs)
     return dst
 
 
@@ -849,10 +852,11 @@ SCALE_NOTES = {
     "auto": "not specified: decide from the video (a ChArUco board in view -> `board`; otherwise the robot).",
     **{k: _board_note(paper, b) for k, (paper, b) in BOARDS.items()},
     "robot": "the robot in the video: twin.json `scale: robot_visual` (or robot_joints with a joint readout).",
-    "approx": "approximate, chosen explicitly by the person: twin.json `scale: prior` (the depth models' own metric "
-              "scale), the robot placed where its silhouettes stand in the posed frames. See the rules below.",
+    "approx": "approximate, chosen explicitly by the person: twin.json `scale: robot_parts` (the robot's URDF part "
+              "widths) or else `prior` (the depth models' own metric scale), the robot placed where its silhouettes "
+              "stand in the posed frames. See the rules below.",
 }
-SCALE_LABELS = {"approx": "[크기 기준 변경] 찾은 로봇으로 계속: 크기는 깊이 모델 추정(검증 안 됨), "
+SCALE_LABELS = {"approx": "[크기 기준 변경] 찾은 로봇으로 계속: 크기는 URDF 베이스 폭 비교(안 되면 깊이 모델 추정), "
                           "로봇 위치는 영상 속 로봇 실루엣에서 추정",
                 "robot": "[크기 기준 변경] 로봇 모델을 영상 속 로봇에 맞춤",
                 "board": "[크기 기준 변경] ChArUco 보드 A3", "board_a4": "[크기 기준 변경] ChArUco 보드 A4",
@@ -861,24 +865,35 @@ SCALE_LABELS = {"approx": "[크기 기준 변경] 찾은 로봇으로 계속: �
 # scale (docs/scene/twin_pipeline.md: "the report marks the scale unverified") and its no-readout robot placement
 # (pipeline/run_session.sh anchor stage -> scene.capture.robot_carve). No gate, threshold or frame selection changes.
 APPROX_SCALE_NOTE = """\
-- Approximate scale (the person chose it in the GUI, knowing the size is not verified): do not stop because the
-  robot CAD fit cannot reach its gates, and do not ask for a re-shoot. Use upstream's documented scale `prior`
-  (docs/scene/twin_pipeline.md: the depth models' own metric scale, "the report marks the scale unverified"):
-  twin.json `"scale": "prior"`. Do NOT use `robot_visual` / `robot_joints` for the scale, and never apply, edit or
-  hand-write a robot_visual anchor, a passing fit or an S1 record that claims a robot-calibrated metre.
+- Approximate scale (the person chose it in the GUI, knowing the size is not fully verified): do not stop because the
+  robot CAD fit cannot reach its gates, and do not ask for a re-shoot. Do NOT use `robot_visual` / `robot_joints`
+  for the scale, and never apply, edit or hand-write a robot_visual anchor, a passing fit or an S1 record that claims
+  a robot-calibrated metre. Use one of upstream's documented scales (docs/scene/twin_pipeline.md):
+  1. `robot_parts` first, when the robot has part widths from its URDF (configs/robots/scale_refs/<robot>.json, written
+     by the GUI; for RB-Y1 the wheeled base, 0.58 m wide with its wheels, from the official meshes): twin.json
+     `"scale": "robot_parts", "scale_check": "prior"`, and configs/<name>/multiview.json `"robot": "<robot id>"` so
+     recon.multiview reads that file. The part must be the TARGET robot's: the session photo (`--photo-at`) has to
+     show the target robot's base facing the camera, unoccluded, and not the second RB-Y1 (choose the time so). Look
+     at parsing/multiview/qa_multiview.jpg (the measured part). Width from one photo is foreshortening-sensitive: report it as
+     URDF-referenced but unverified, with its ratio to `prior` from multiview.log ([scale] lines).
+  2. `prior` (the depth models' own metric scale, "the report marks the scale unverified"), twin.json
+     `"scale": "prior"`, when the target robot's base cannot be measured honestly (not in the photo, occluded, only the
+     other robot found, no scale_refs file) or robot_parts fails. Say why in decisions.md.
 - If this capture already has a session on the robot_visual route, keep it unchanged as the record of the abstained
   fit and make a derivative session for `prior` (new configs/<name>, same video and scene graph inputs, twin.json
-  scale `prior`); reuse what the repository allows (the same video and its camera calibration), rerun from the stage
+  scale `robot_parts` or `prior`); reuse what the repository allows (the same video and its camera calibration), rerun from the stage
   that depends on the scale (`--from poses` at the latest) so every scale-dependent result is rebuilt.
-- The robot: with `prior` and no joint readout, run_session.sh's anchor stage places it from its silhouettes in the
+- The robot: with `robot_parts` / `prior` and no joint readout, run_session.sh's anchor stage places it from its silhouettes in the
   posed frames (`apps/robot_cloud.py --state home`, robot masks, `scene.capture.robot_carve --apply`: the torso
   carved as a column, facing the support). Make sure the carved base is the TARGET robot (the one in front, at the
   task), not the second RB-Y1, a cart or a wheel: look at qa/splat/robot_carve.png and robot_carve_frames.jpg. If the
   wrong one wins, use robot masks that hold only the target robot (a new mask `--suffix` revision; the target-only
   labels made for the robot fit are fine) or a smaller `--reach` that leaves the other robot out, and say which.
-- Review S1 honestly as what it is: scale `prior`, unverified; robot base from silhouettes, a few cm. The rest of the
+- Review S1 honestly as what it is: scale `robot_parts` (URDF base width, one photo) or `prior`, not verified by a
+  board or a passing CAD fit; robot base from silhouettes, a few cm. The rest of the
   pipeline (S2-S6, objects, support, physics, delivery) keeps all its gates.
-- In summary.md (Korean), decisions.md and result.json notes state plainly: 크기는 깊이 모델 추정(검증 안 됨),
+- In summary.md (Korean), decisions.md and result.json notes state plainly which scale was used: 크기는 URDF 베이스
+  폭 비교(robot_parts, 사진 한 장, 깊이 모델 대비 비율) 또는 깊이 모델 추정, 둘 다 보드만큼 검증되지 않음,
   로봇 위치는 영상 속 로봇 실루엣에서 추정(수 cm 오차 가능), the earlier robot CAD fit abstained (its IoU and view
   count), and that a ChArUco board video would give a verified metre. A metric_scale claim is not made.
 """

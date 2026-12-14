@@ -40,9 +40,14 @@ python3 robots/tools/make_rby1_dg5f.py --base robots/rby1/model_v1.1.urdf
  "urdf": "rby1_dg5f.urdf",          // 이 폴더 기준 경로
  "description": "에이전트에게 주는 설명",
  "source": "출처 URL", "license": "라이선스",
+ "scale_refs": "scale_refs.json",  // (선택) 크기 기준용 부품 폭, 이 폴더 기준 경로
  "spec": { ... }                    // Real2Worlds2Real 로봇 spec (configs/robots/<id>.json 형식)
 }
 ```
+
+`scale_refs`가 있으면 GUI가 그 파일을 `configs/robots/scale_refs/<id>.json`에 함께 써서, 원본 저장소의 `robot_parts` 크기 기준
+(URDF에서 잰 부품 폭을 영상 속 같은 부품과 비교)을 쓸 수 있게 합니다. RB-Y1은 자세와 상관없이 폭이 같은 바퀴 베이스만 넣었습니다
+(`rby1/scale_refs.json`: 공식 메시 기준 바퀴 포함 0.58 m, 몸체만 0.519 m). 머리와 상체는 회전 관절이 있어 자세에 따라 폭이 달라지므로 넣지 않았습니다.
 
 작업을 시작하면 GUI가 `spec`의 `"urdf": {"body": "{urdf}"}`를 이 URDF의 절대 경로로 바꿔 `real2worlds2real/real2sim/configs/robots/<id>.json`에 쓰고,
 에이전트에게 URDF 경로와 spec 이름을 알려 줍니다. 영상에 로봇이 찍혀 있으면 에이전트는 이 모델로 로봇 위치·자세·크기를 맞추고, 로봇을 장면 물체로 재구성하지 않습니다.
