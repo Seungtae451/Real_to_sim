@@ -6,8 +6,9 @@ Do the steps below yourself, in order, without asking the person unless a step s
 Talk to the person in the language they wrote to you in (Korean by default for this repository).
 
 What this repository is: a local browser GUI (`http://127.0.0.1:7880/`). The person drops in a video of a real room,
-and the GUI runs a Claude Code agent (with the person's own Anthropic API key) that drives the open-source
-Real2Worlds2Real pipeline (git submodule `real2worlds2real/`) and returns an Isaac Sim 5.1 scene (`scene.usdz`).
+and the GUI runs a Claude Code agent (with the person's own Anthropic API key or Claude subscription login) that drives
+the open-source Real2Worlds2Real pipeline (git submodule `real2worlds2real/`) and returns an Isaac Sim scene
+(`scene.usdz`, Isaac Sim 5.1 or 6.2).
 Install = `git clone --recursive` + `bash scripts/setup.sh`. Run = `bash scripts/run_gui.sh`.
 
 Rules for the whole task:
@@ -130,7 +131,10 @@ It installs Isaac Sim 6.2 + Isaac Lab 3 into `envs/isaac62/` of this folder only
 **Success:** `isaac62 check passed`.
 
 Do **not** run `bash scripts/setup.sh --full` (metric-route environment via scripts/setup_recon.sh, prebuilt wheels in wheels/recon, ~10-30 min, gated Hugging Face weights)
-unless the person asked for 정밀 모드 / metric reconstruction.
+unless the person asked for 정밀 모드 / metric reconstruction. When you do and this machine uses Isaac Sim 6.2, run
+`bash scripts/setup.sh --full --isaac62` (plain `--full` also pulls the 5.1 docker image). `--full` also prepares the
+scene material textures (`scripts/setup_assets.sh`, downloads with curl, so it works where Python TLS fails behind a
+company proxy).
 
 ## Step 5 — Start the GUI
 
@@ -208,7 +212,10 @@ Report in their language, briefly:
    and take tens of minutes to hours. Filming tips: `docs/MANUAL.md` section 4.
 5. **Running in the background:** the GUI runs in tmux session `real2sim` (`tmux attach -t real2sim` to see it,
    Ctrl+C there to stop it) or via `nohup` (stop it with `pkill -f real2sim_gui.py`). Restart: `bash scripts/run_gui.sh`.
-6. **Update later:** `cd <DIR> && git pull && git submodule update --init --depth 1 real2worlds2real && bash scripts/setup.sh`.
+6. **Viewing results over SSH** (MobaXterm etc.): the Isaac Sim window does not reach their PC through X11. On the server:
+   `bash scripts/view_scene.sh runs/<작업>/output/scene.usdz`, then connect the Isaac Sim WebRTC Streaming Client on their
+   PC to the server address it prints (TCP 49100, UDP 47998); `--vnc` if UDP is blocked (docs/MANUAL.md section 8.1).
+7. **Update later:** `cd <DIR> && git pull && git submodule update --init --depth 1 real2worlds2real && bash scripts/setup.sh`.
 
 ---
 
